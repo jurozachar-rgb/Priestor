@@ -1,7 +1,7 @@
 // Prístup k dátam vo Firestore – zrkadlo Android Repo.kt (rovnaká štruktúra a pravidlá).
 //
-//  spaces/{spaceId}                 – oblasť alebo činnosť (kind = 'log')
-//  spaces/{spaceId}/tasks/{taskId}  – úloha
+//  spaces/{spaceId}                 – oblasť, činnosť (kind = 'log') alebo checklist (kind = 'checklist')
+//  spaces/{spaceId}/tasks/{taskId}  – úloha; v checkliste položka (done = zaškrtnutá)
 //  spaces/{spaceId}/entries/{id}    – záznam v kalendári činností
 //  invites/{kód}                    – pozvánka, platí 7 dní
 import { initializeApp } from 'firebase/app';
@@ -14,7 +14,7 @@ import {
   getDocs, getFirestore, onSnapshot, query, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { firebaseConfig } from './config';
-import { INVITE_LEN, KIND_LOG, type LogEntry, type Section, type Space, type TaskItem, type User } from './model';
+import { INVITE_LEN, KIND_CHECKLIST, KIND_LOG, type LogEntry, type Section, type Space, type TaskItem, type User } from './model';
 
 const app = initializeApp(
   Object.fromEntries(Object.entries(firebaseConfig).filter(([, v]) => v !== '')) as typeof firebaseConfig,
@@ -70,11 +70,12 @@ function toSpace(d: DocumentSnapshot): Space | null {
     id: d.id,
     name: x.name,
     ownerId: x.ownerId ?? '',
-    members: Array.isArray(x.members) ? x.members : [],
-    memberNames: x.memberNames ?? {},
+    members: Array.isArray(x.members) ? x.members.filter((m: unknown) => typeof m === 'string') : [],
+    memberNames: Object.fromEntries(Object.entries(x.memberNames ?? {}).map(([k, v]) => [k, String(v)])),
+    // Údaje píšu aj iní členovia – nesprávny typ nesmie zhodiť aplikáciu.
     sections: (Array.isArray(x.sections) ? x.sections : [])
       .filter((s: { id?: unknown }) => typeof s?.id === 'string')
-      .map((s: { id: string; name?: string }) => ({ id: s.id, name: s.name ?? '' })),
+      .map((s: { id: string; name?: unknown }) => ({ id: s.id, name: typeof s.name === 'string' ? s.name : '' })),
     color: typeof x.color === 'number' ? x.color : 0,
     kind: typeof x.kind === 'string' ? x.kind : null,
   };
@@ -149,6 +150,7 @@ export function createSpace(name: string, sectionNames: string[], color: number,
 }
 
 export const createActivity = (name: string, color: number) => createSpace(name, [], color, KIND_LOG);
+export const createChecklist = (name: string, color: number) => createSpace(name, [], color, KIND_CHECKLIST);
 
 export function renameSpace(spaceId: string, name: string) {
   updateDoc(doc(spaces, spaceId), { name: name.trim() }).catch(fail('renameSpace'));
@@ -184,8 +186,13 @@ export async function leaveSpace(spaceId: string) {
   await updateDoc(doc(spaces, spaceId), { members: arrayRemove(me), [`memberNames.${me}`]: deleteField() });
 }
 
+/** Odoberie člena a zneplatní všetky doterajšie pozvánky, aby sa nevrátil starým kódom. */
 export function removeMember(spaceId: string, memberUid: string) {
-  updateDoc(doc(spaces, spaceId), { members: arrayRemove(memberUid), [`memberNames.${memberUid}`]: deleteField() })
+  updateDoc(doc(spaces, spaceId), {
+    members: arrayRemove(memberUid),
+    [`memberNames.${memberUid}`]: deleteField(),
+    invitesValidFrom: serverTimestamp(),
+  })
     .catch(fail('removeMember'));
 }
 
@@ -240,11 +247,18 @@ export async function joinByCode(rawCode: string): Promise<string> {
   const spaceId = invite.get('spaceId');
   if (typeof spaceId !== 'string') throw new Error('Neplatná pozvánka.');
   const me = uid();
-  await updateDoc(doc(spaces, spaceId), {
-    members: arrayUnion(me),
-    [`memberNames.${me}`]: myName(),
-    lastJoinCode: code,
-  });
+  try {
+    await updateDoc(doc(spaces, spaceId), {
+      members: arrayUnion(me),
+      [`memberNames.${me}`]: myName(),
+      lastJoinCode: code,
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === 'permission-denied') {
+      throw new Error('Pozvánka už neplatí. Požiadajte o novú.');
+    }
+    throw e;
+  }
   return spaceId;
 }
 
@@ -301,6 +315,41 @@ export function reorderTasks(spaceId: string, ordered: TaskItem[]) {
 
 export function deleteTask(task: TaskItem) {
   deleteDoc(doc(spaces, task.spaceId, 'tasks', task.id)).catch(fail('deleteTask'));
+}
+
+// ---------- Checklisty ----------
+
+/** Pridá položku na koniec checklistu. */
+export function addChecklistItem(spaceId: string, title: string, order: number) {
+  setDoc(doc(collection(spaces, spaceId, 'tasks')), checklistItem(title, order)).catch(fail('addChecklistItem'));
+}
+
+const checklistItem = (title: string, order: number) => ({
+  title: title.trim(), note: '', sectionId: null, dueAt: null, hasTime: false,
+  done: false, doneAt: null, doneByName: null, order,
+  createdBy: uid(), createdByName: myName(), createdAt: serverTimestamp(),
+});
+
+export function renameChecklistItem(item: TaskItem, title: string) {
+  updateDoc(doc(spaces, item.spaceId, 'tasks', item.id), { title: title.trim() }).catch(fail('renameChecklistItem'));
+}
+
+/** Vráti omylom zmazanú položku na pôvodné miesto. */
+export function restoreChecklistItem(item: TaskItem, order: number) {
+  const ref = doc(spaces, item.spaceId, 'tasks', item.id);
+  setDoc(ref, checklistItem(item.title, order)).catch(fail('restoreChecklistItem'));
+  if (item.done) setDone(item, true);
+}
+
+/** Naraz zaškrtne alebo odškrtne viac položiek. Položky zostávajú v zozname. */
+export function setAllDone(spaceId: string, items: TaskItem[], done: boolean) {
+  for (let i = 0; i < items.length; i += 400) {
+    const b = writeBatch(db);
+    items.slice(i, i + 400).forEach((t) => b.update(doc(spaces, spaceId, 'tasks', t.id), {
+      done, doneAt: done ? serverTimestamp() : null, doneByName: done ? myName() : null,
+    }));
+    b.commit().catch(fail('setAllDone'));
+  }
 }
 
 // ---------- Kalendár činností ----------

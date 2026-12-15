@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { JoinDialog, NewSpaceDialog } from './dialogs';
 import { isLoading, navigate, useAllSpaces, useNarrow, usePath, useUser } from './hooks';
-import { isLog, type Space, type User } from './model';
+import { isArea, isChecklist, isLog, type Space, type User } from './model';
 import * as Repo from './repo';
 import { Icon, IconButton, Tile, Toast, type ToastData } from './ui';
 import { ArchiveView } from './views/ArchiveView';
+import { ChecklistView, ChecklistsView } from './views/ChecklistView';
 import { HomeView } from './views/HomeView';
 import { LogView } from './views/LogView';
 import { MembersView } from './views/MembersView';
@@ -49,11 +50,12 @@ function SignedIn({ user }: { user: User }) {
 
   useEffect(() => { setDrawer(false); }, [path]);
 
-  const areas = all?.filter((s) => !isLog(s)) ?? null;
+  const areas = all?.filter(isArea) ?? null;
   const activities = all?.filter(isLog) ?? null;
+  const checklists = all?.filter(isChecklist) ?? null;
 
   const openJoin = () => { setJoinCode(''); setDialog('join'); };
-  const ctx: Ctx = { user, all, areas, activities, toast: setToast, openNewSpace: () => setDialog('newSpace'), openJoin };
+  const ctx: Ctx = { user, all, areas, activities, checklists, toast: setToast, openNewSpace: () => setDialog('newSpace'), openJoin };
 
   const sidebar = (
     <Sidebar path={path} areas={areas} onNew={() => setDialog('newSpace')} onJoin={openJoin} user={user} />
@@ -100,6 +102,7 @@ export interface Ctx {
   all: Space[] | null;
   areas: Space[] | null;
   activities: Space[] | null;
+  checklists: Space[] | null;
   toast: (t: ToastData) => void;
   openNewSpace: () => void;
   openJoin: () => void;
@@ -113,7 +116,15 @@ function Route({ path, ctx }: { path: string; ctx: Ctx }) {
     if (space === null) return <Missing />;
     if (seg[2] === 'archive') return <ArchiveView space={space} />;
     if (seg[2] === 'members') return <MembersView space={space} />;
+    if (isChecklist(space)) return <ChecklistView key={space.id} space={space} ctx={ctx} />;
     return <SpaceView key={space.id} space={space} ctx={ctx} />;
+  }
+  if (seg[0] === 'check') {
+    if (!seg[1]) return <ChecklistsView ctx={ctx} />;
+    const list = findSpace(ctx, seg[1]);
+    if (list === undefined) return <Loading />;
+    if (list === null || !isChecklist(list)) return <Missing />;
+    return <ChecklistView key={list.id} space={list} ctx={ctx} />;
   }
   if (seg[0] === 'log') return <LogView ctx={ctx} selectedId={seg[1] ?? null} />;
   if (seg[0] === 'open' && seg[1]) return <OpenAfterJoin ctx={ctx} id={seg[1]} />;
@@ -130,7 +141,7 @@ function findSpace(ctx: Ctx, id: string): Space | null | undefined {
 function OpenAfterJoin({ ctx, id }: { ctx: Ctx; id: string }) {
   const s = ctx.all?.find((x) => x.id === id);
   useEffect(() => {
-    if (s) navigate(isLog(s) ? `/log/${s.id}` : `/s/${s.id}`, true);
+    if (s) navigate(isLog(s) ? `/log/${s.id}` : isChecklist(s) ? `/check/${s.id}` : `/s/${s.id}`, true);
   }, [s]);
   return <Loading />;
 }
@@ -140,8 +151,8 @@ const Loading = () => <div className="center-pane"><div className="spinner" aria
 function Missing() {
   return (
     <div className="center-pane">
-      <h1 className="page-title">Táto oblasť tu nie je</h1>
-      <p className="muted">Bola zmazaná, alebo vás z nej odobrali.</p>
+      <h1 className="page-title">Toto tu už nie je</h1>
+      <p className="muted">Niekto to zmazal, alebo vás odobral z členov.</p>
       <button type="button" className="primary" onClick={() => navigate('/')}>Späť na oblasti</button>
     </div>
   );
@@ -179,6 +190,10 @@ function Sidebar({ path, areas, onNew, onJoin, user }: {
         <button type="button" className={`side-item${at('/log') ? ' on' : ''}`} onClick={() => navigate('/log')}>
           <span className="side-icon"><Icon name="calendar" /></span>
           <span className="side-name">Kalendár činností</span>
+        </button>
+        <button type="button" className={`side-item${at('/check') ? ' on' : ''}`} onClick={() => navigate('/check')}>
+          <span className="side-icon"><Icon name="checklist" /></span>
+          <span className="side-name">Checklisty</span>
         </button>
       </div>
 

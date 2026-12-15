@@ -24,12 +24,12 @@ import java.util.UUID
  *
  * Štruktúra:
  *  spaces/{spaceId}                 – oblasť (name, ownerId, members[], memberNames{}, sections[], color)
- *  spaces/{spaceId}/tasks/{taskId}  – úloha
+ *  spaces/{spaceId}/tasks/{taskId}  – úloha; v checkliste položka (done = zaškrtnutá)
  *  spaces/{spaceId}/entries/{id}    – záznam v kalendári činností (iba pri kind = "log")
  *  invites/{kód}                    – pozvánka do oblasti (spaceId, spaceName, createdBy, expiresAt)
  *
  * Činnosť v kalendári (Kosenie…) je technicky oblasť s kind = "log" – zdieľa sa rovnako
- * (pozvánky, členovia), ale v zozname oblastí sa nezobrazuje.
+ * (pozvánky, členovia), ale v zozname oblastí sa nezobrazuje. Rovnako checklist (kind = "checklist").
  *
  * Zápisy nečakajú na server – Firestore ich uloží lokálne a odošle, keď je sieť.
  */
@@ -56,7 +56,7 @@ object Repo {
         val reg = spaces.whereArrayContains("members", uid).addSnapshotListener { snap, e ->
             if (e != null) { Log.w(TAG, "spaces", e); return@addSnapshotListener }
             val list = snap?.documents?.mapNotNull { it.toSpace() }.orEmpty()
-                .filter { !it.isLog }
+                .filter { it.isArea }
                 .sortedBy { it.name.lowercase() }
             trySend(list)
         }
@@ -69,6 +69,18 @@ object Repo {
             if (e != null) { Log.w(TAG, "activities", e); return@addSnapshotListener }
             val list = snap?.documents?.mapNotNull { it.toSpace() }.orEmpty()
                 .filter { it.isLog }
+                .sortedBy { it.name.lowercase() }
+            trySend(list)
+        }
+        awaitClose { reg.remove() }
+    }
+
+    /** Moje checklisty. */
+    fun checklistsFlow(): Flow<List<Space>> = callbackFlow {
+        val reg = spaces.whereArrayContains("members", uid).addSnapshotListener { snap, e ->
+            if (e != null) { Log.w(TAG, "checklists", e); return@addSnapshotListener }
+            val list = snap?.documents?.mapNotNull { it.toSpace() }.orEmpty()
+                .filter { it.isChecklist }
                 .sortedBy { it.name.lowercase() }
             trySend(list)
         }
@@ -102,6 +114,8 @@ object Repo {
     }
 
     fun createActivity(name: String, color: Int): String = createSpace(name, emptyList(), color, KIND_LOG)
+
+    fun createChecklist(name: String, color: Int): String = createSpace(name, emptyList(), color, KIND_CHECKLIST)
 
     fun renameSpace(spaceId: String, name: String) {
         spaces.document(spaceId).update("name", name.trim()).logFailure("renameSpace")
@@ -141,11 +155,13 @@ object Repo {
         ).await()
     }
 
+    /** Odoberie člena a zneplatní všetky doterajšie pozvánky, aby sa nevrátil starým kódom. */
     fun removeMember(spaceId: String, memberUid: String) {
         spaces.document(spaceId).update(
             mapOf(
                 "members" to FieldValue.arrayRemove(memberUid),
                 "memberNames.$memberUid" to FieldValue.delete(),
+                "invitesValidFrom" to FieldValue.serverTimestamp(),
             )
         ).logFailure("removeMember")
     }
@@ -198,13 +214,18 @@ object Repo {
         val expires = invite.getTimestamp("expiresAt")
         require(expires == null || expires > Timestamp.now()) { "Platnosť pozvánky vypršala." }
         val spaceId = invite.getString("spaceId") ?: error("Neplatná pozvánka.")
-        spaces.document(spaceId).update(
-            mapOf(
-                "members" to FieldValue.arrayUnion(uid),
-                "memberNames.$uid" to myName,
-                "lastJoinCode" to code,
-            )
-        ).await()
+        try {
+            spaces.document(spaceId).update(
+                mapOf(
+                    "members" to FieldValue.arrayUnion(uid),
+                    "memberNames.$uid" to myName,
+                    "lastJoinCode" to code,
+                )
+            ).await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+            throw IllegalStateException("Pozvánka už neplatí. Požiadajte o novú.", e)
+        }
         spaceId
     }
 
@@ -285,12 +306,65 @@ object Repo {
     /** Všetky nesplnené úlohy s termínom vo všetkých mojich oblastiach – pre pripomienky. */
     suspend fun openTasksWithDue(): List<Pair<Space, TaskItem>> {
         val mySpaces = spaces.whereArrayContains("members", uid).get().await()
-            .documents.mapNotNull { it.toSpace() }.filter { !it.isLog }
+            .documents.mapNotNull { it.toSpace() }.filter { it.isArea }
         return mySpaces.flatMap { space ->
             spaces.document(space.id).collection("tasks").whereEqualTo("done", false).get().await()
                 .documents.mapNotNull { it.toTask(space.id) }
                 .filter { it.dueAt != null }
                 .map { space to it }
+        }
+    }
+
+    // ---------- Checklisty ----------
+
+    private fun newChecklistItem(title: String, order: Double) = mapOf(
+        "title" to title.trim(),
+        "note" to "",
+        "sectionId" to null,
+        "dueAt" to null,
+        "hasTime" to false,
+        "done" to false,
+        "doneAt" to null,
+        "doneByName" to null,
+        "order" to order,
+        "createdBy" to uid,
+        "createdByName" to myName,
+        "createdAt" to FieldValue.serverTimestamp(),
+    )
+
+    fun addChecklistItem(spaceId: String, title: String, order: Double) {
+        spaces.document(spaceId).collection("tasks").document().set(newChecklistItem(title, order))
+            .logFailure("addChecklistItem")
+    }
+
+    fun renameChecklistItem(item: TaskItem, title: String) {
+        spaces.document(item.spaceId).collection("tasks").document(item.id).update("title", title.trim())
+            .logFailure("renameChecklistItem")
+    }
+
+    /** Vráti omylom zmazanú položku na pôvodné miesto. */
+    fun restoreChecklistItem(item: TaskItem, order: Double) {
+        spaces.document(item.spaceId).collection("tasks").document(item.id).set(newChecklistItem(item.title, order))
+            .logFailure("restoreChecklistItem")
+        if (item.done) setDone(item, true)
+    }
+
+    /** Naraz zaškrtne alebo odškrtne viac položiek. Položky zostávajú v zozname. */
+    fun setAllDone(spaceId: String, itemIds: List<String>, done: Boolean) {
+        val col = spaces.document(spaceId).collection("tasks")
+        itemIds.chunked(400).forEach { chunk ->
+            val b = db.batch()
+            chunk.forEach { id ->
+                b.update(
+                    col.document(id),
+                    mapOf(
+                        "done" to done,
+                        "doneAt" to if (done) FieldValue.serverTimestamp() else null,
+                        "doneByName" to if (done) myName else null,
+                    ),
+                )
+            }
+            b.commit().logFailure("setAllDone")
         }
     }
 

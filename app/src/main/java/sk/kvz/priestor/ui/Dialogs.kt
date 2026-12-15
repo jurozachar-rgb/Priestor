@@ -52,7 +52,7 @@ fun JoinDialog(initialCode: String, onDismiss: () -> Unit, onJoined: (String) ->
         title = { Text("Pripojiť sa kódom") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Zadajte kód pozvánky do oblasti alebo činnosti, ktorý vám niekto poslal.")
+                Text("Zadajte kód pozvánky do oblasti, činnosti alebo checklistu, ktorý vám niekto poslal.")
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.uppercase().take(12); error = null },
@@ -99,7 +99,7 @@ fun NewSpaceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
-                    value = name, onValueChange = { name = it },
+                    value = name, onValueChange = { name = it.take(100) },
                     label = { Text("Názov") }, placeholder = { Text("napr. Chata") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
@@ -115,7 +115,7 @@ fun NewSpaceDialog(
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
-                onCreate(name, sections.split(",").map { it.trim() }.filter { it.isNotEmpty() }, color)
+                onCreate(name, sections.split(",").map { it.trim().take(100) }.filter { it.isNotEmpty() }.take(30), color)
             }) { Text("Vytvoriť") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť") } },
@@ -144,14 +144,21 @@ fun ColorPicker(selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-fun TextInputDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun TextInputDialog(
+    title: String,
+    initial: String,
+    confirm: String,
+    onDismiss: () -> Unit,
+    maxLength: Int = 100,
+    onConfirm: (String) -> Unit,
+) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             OutlinedTextField(
-                value = text, onValueChange = { text = it }, singleLine = true,
+                value = text, onValueChange = { text = it.take(maxLength) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
         },
@@ -192,7 +199,7 @@ fun EditSectionsDialog(initial: List<Section>, onDismiss: () -> Unit, onSave: (L
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             OutlinedTextField(
                                 value = s.name,
-                                onValueChange = { items[i] = s.copy(name = it) },
+                                onValueChange = { items[i] = s.copy(name = it.take(100)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

@@ -10,6 +10,10 @@ Oblasti aj činnosti majú na výber 20 farieb.
 s farebnými bodkami a pod ním súhrn vybranej činnosti: všetky termíny pod sebou, počet, kedy naposledy a ako často.
 Každú činnosť možno zdieľať pozvánkou rovnako ako oblasť.
 
+**Checklisty** – zoznamy na kontrolu, či máte všetko (napr. balenie na dovolenku). Zoznamov môže byť viac, položky sa dajú
+posúvať hore a dole, upraviť a zmazať. Zaškrtnutá položka zostáva na svojom mieste; tlačidlo „Vyčistiť zaškrtnutia“
+naraz odškrtne všetky. Aj checklist možno zdieľať pozvánkou.
+
 **Technológie:** Kotlin, Jetpack Compose (Material 3), Firebase Auth (prihlásenie Google) a Cloud Firestore.
 Webová aplikácia (React + Firebase, rovnaké dáta a funkcie ako v Androide) je v priečinku `web/`,
 statické stránky (zásady súkromia, assetlinks) v `docs/`. Obe sa zverejňujú spolu na https://priestor.jurajzachar.sk.
@@ -25,6 +29,7 @@ statické stránky (zásady súkromia, assetlinks) v `docs/`. Obe sa zverejňuj�
 | Bezpečnostné pravidlá databázy | `firebase/firestore.rules` |
 | Zostavenie (GitHub Actions) | `.github/workflows/build.yml` |
 | Webová aplikácia | `web/src/` (dáta: `web/src/repo.ts`, konfigurácia Firebase: `web/src/config.ts`) |
+| Kontrola vo vetvách pred zlúčením | `.github/workflows/check.yml` |
 | Zverejnenie webu (GitHub Pages) | `.github/workflows/web.yml` |
 
 Štruktúra databázy:
@@ -34,6 +39,7 @@ spaces/{id}               názov, vlastník, členovia, mená členov, sekcie, f
 spaces/{id}/tasks/{id}    úloha: názov, poznámka, sekcia, termín, hotovo, kto pridal/splnil, order (ručné poradie)
 spaces/{id}/entries/{id}  záznam v kalendári činností: dátum (RRRR-MM-DD), poznámka, kto zapísal
                           (iba v oblastiach s kind = "log" – to sú činnosti, v zozname oblastí sa nezobrazujú)
+                          Checklist je oblasť s kind = "checklist"; položky sú v tasks (done = zaškrtnuté).
 invites/{KÓD}             pozvánka do oblasti, platí 7 dní
 ```
 
@@ -60,9 +66,8 @@ servisného účtu `priestor-rules-deploy` s rolami *Firebase Rules Admin* a *Se
 
 ## Pred zverejnením na Google Play
 
-- Nastaviť GitHub secret `SIGNING_PASSWORD` (heslo k vlastnému kľúču) – potom vznikne aj balík `.aab`
-  (artefakt `priestor-play-aab`). Do Firebase pridať SHA-1 vlastného kľúča
-  `A2:80:58:94:37:C3:DC:3C:06:62:51:66:76:7E:62:EB:17:93:DF:A5`.
+- Nastaviť vlastný podpisový kľúč podľa [SECURITY.md](SECURITY.md#vlastný-podpisový-kľúč) – potom vznikne aj balík `.aab`
+  (artefakt `priestor-play-aab`).
 - Do Firebase pridať SHA-1 kľúča Play App Signing (Play Console → Test and release → App integrity).
 - Zapnúť Firebase App Check (Play Integrity) – viď SECURITY.md.
 - Doplniť údaje firmy a kontakt v `docs/privacy/index.html` a SHA-256 Play kľúča v `docs/.well-known/assetlinks.json`.

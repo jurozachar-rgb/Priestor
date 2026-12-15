@@ -11,6 +11,8 @@ import sk.kvz.priestor.ui.PriestorRoot
 import sk.kvz.priestor.ui.theme.PriestorTheme
 
 private val INVITE_HOSTS = setOf("priestor.jurajzachar.sk", "priestor.kvz.sk")
+private val JOIN_CODE = Regex("[A-Za-z0-9]{4,12}")
+private val SPACE_ID = Regex("[A-Za-z0-9]{1,64}")
 
 class MainActivity : ComponentActivity() {
 
@@ -23,6 +25,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         handleIntent(intent)
+        // Aktivita je verejná (odkazy s pozvánkou). Navigation by inak spracovala aj cudzí intent
+        // a otvorila ľubovoľnú obrazovku – preto jej pôvodný intent nenecháme.
+        setIntent(Intent(this, MainActivity::class.java))
         setContent {
             PriestorTheme {
                 PriestorRoot(
@@ -49,9 +54,11 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         intent.data?.let { uri ->
             if (uri.host in INVITE_HOSTS && uri.pathSegments.firstOrNull() == "join") {
-                pendingJoinCode.value = uri.pathSegments.getOrNull(1) ?: uri.getQueryParameter("code")
+                val code = uri.pathSegments.getOrNull(1) ?: uri.getQueryParameter("code")
+                if (code != null && JOIN_CODE.matches(code)) pendingJoinCode.value = code.uppercase()
             }
         }
-        intent.getStringExtra(Reminders.EXTRA_SPACE_ID)?.let { pendingSpaceId.value = it }
+        // Extra môže poslať aj iná aplikácia v telefóne – pustíme iba platné ID dokumentu.
+        intent.getStringExtra(Reminders.EXTRA_SPACE_ID)?.takeIf { SPACE_ID.matches(it) }?.let { pendingSpaceId.value = it }
     }
 }

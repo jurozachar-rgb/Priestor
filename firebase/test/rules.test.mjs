@@ -1,12 +1,13 @@
 // Automatické testy bezpečnostných pravidiel Firestore (spúšťajú sa v GitHub Actions v emulátore).
 import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where,
-  serverTimestamp, arrayUnion, arrayRemove, deleteField, Timestamp,
+  serverTimestamp, arrayUnion, arrayRemove, deleteField, Timestamp, writeBatch,
 } from 'firebase/firestore';
 
 let env;
@@ -273,4 +274,99 @@ test('záznam: platné polia, autor sa nedá sfalšovať ani zmeniť', async () 
 
 test('záznamy sa nedajú zapísať do bežnej oblasti', async () => {
   await assertFails(setDoc(doc(db('bob'), 'spaces/nakup/entries/e1'), newEntry('bob')));
+});
+
+// ---------- Checklisty ----------
+
+const seedChecklist = async (n = 1) => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(doc(f, 'spaces/kufor'), {
+      name: 'Dovolenka', ownerId: 'alice', members: ['alice', 'bob'], memberNames: { alice: 'Alica', bob: 'Bob' },
+      sections: [], color: 1, createdAt: Timestamp.now(), kind: 'checklist',
+    });
+    const b = writeBatch(f);
+    for (let i = 0; i < n; i++) {
+      b.set(doc(f, `spaces/kufor/tasks/p${i}`), newTask('alice', { order: i, done: true, doneByName: 'Alica', createdAt: Timestamp.now() }));
+    }
+    await b.commit();
+  });
+};
+
+test('checklist: vytvorenie, bežná oblasť sa naň nedá zmeniť', async () => {
+  await assertSucceeds(setDoc(doc(db('carol'), 'spaces/c1'), newSpace('carol', { sections: [], kind: 'checklist' })));
+  await assertFails(updateDoc(doc(db('carol'), 'spaces/c1'), { kind: 'log' }));
+  await assertFails(updateDoc(doc(db('alice'), 'spaces/nakup'), { kind: 'checklist' }));
+});
+
+test('checklist: člen pridá, zaškrtne, presunie a zmaže položku, cudzí nie', async () => {
+  await seedChecklist();
+  await assertSucceeds(setDoc(doc(db('bob'), 'spaces/kufor/tasks/n'), newTask('bob', { order: 1 })));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'spaces/kufor/tasks/n'), { done: true, doneAt: serverTimestamp(), doneByName: 'Bob' }));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'spaces/kufor/tasks/n'), { title: 'Pas a lístky' }));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'spaces/kufor/tasks/n'), { order: 0 }));
+  await assertSucceeds(deleteDoc(doc(db('bob'), 'spaces/kufor/tasks/n')));
+  await assertFails(getDocs(collection(db('carol'), 'spaces/kufor/tasks')));
+  await assertFails(updateDoc(doc(db('carol'), 'spaces/kufor/tasks/p0'), { done: false }));
+  await assertFails(setDoc(doc(db('carol'), 'spaces/kufor/tasks/x'), newTask('carol')));
+});
+
+test('checklist: vyčistenie 200 zaškrtnutí naraz, položky zostanú', async () => {
+  await seedChecklist(200);
+  const f = db('bob');
+  const b = writeBatch(f);
+  for (let i = 0; i < 200; i++) b.update(doc(f, `spaces/kufor/tasks/p${i}`), { done: false, doneAt: null, doneByName: null });
+  await assertSucceeds(b.commit());
+  const after = (await getDocs(collection(f, 'spaces/kufor/tasks'))).docs;
+  assert.equal(after.length, 200);
+  assert.ok(after.every((d) => d.get('done') === false));
+});
+
+// ---------- Zneplatnenie pozvánok ----------
+
+const removeBob = { members: arrayRemove('bob'), 'memberNames.bob': deleteField(), invitesValidFrom: serverTimestamp() };
+
+test('odobratý člen sa nevráti starým kódom, novou pozvánkou áno', async () => {
+  await assertSucceeds(updateDoc(doc(db('alice'), 'spaces/nakup'), removeBob));
+  await assertFails(join('bob', 'ABCD2345'));
+  await assertFails(join('carol', 'ABCD2345'));
+  await assertSucceeds(setDoc(doc(db('alice'), 'invites/NEWC2345'), invite('alice')));
+  await assertSucceeds(join('bob', 'NEWC2345'));
+});
+
+test('odobratý člen si nevytvorí novú pozvánku a jeho stará neplatí', async () => {
+  await assertSucceeds(setDoc(doc(db('bob'), 'invites/BBBB2345'), invite('bob')));
+  // aj staršia verzia aplikácie, ktorá invitesValidFrom neposiela
+  await assertSucceeds(updateDoc(doc(db('alice'), 'spaces/nakup'), { members: arrayRemove('bob'), 'memberNames.bob': deleteField() }));
+  await assertFails(join('bob', 'BBBB2345'));
+  await assertFails(setDoc(doc(db('bob'), 'invites/BBBB2346'), invite('bob')));
+});
+
+test('zneplatniť pozvánky môže iba vlastník a iba k aktuálnemu času', async () => {
+  await assertFails(updateDoc(doc(db('bob'), 'spaces/nakup'), { invitesValidFrom: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('alice'), 'spaces/nakup'), { invitesValidFrom: Timestamp.fromMillis(0) }));
+  await assertSucceeds(updateDoc(doc(db('alice'), 'spaces/nakup'), { invitesValidFrom: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('alice'), 'spaces/nakup'), { invitesValidFrom: deleteField() }));
+});
+
+// ---------- Obsah sekcií ----------
+
+test('sekcie: iba id a názov s rozumnou dĺžkou, najviac 30', async () => {
+  const s = (sections) => updateDoc(doc(db('bob'), 'spaces/nakup'), { sections });
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, name: 'x'.repeat(100) }));
+  await assertSucceeds(s(many(30)));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'spaces/nakup'), { name: 'S 30 sekciami' }));
+  await assertFails(s(many(31)));
+  await assertFails(s(['text']));
+  await assertFails(s([{ id: 'a', name: { x: 1 } }]));
+  await assertFails(s([{ id: 'a', name: 'x'.repeat(201) }]));
+  await assertFails(s([{ id: 'a', name: 'A', extra: 'x' }]));
+  await assertFails(s([...many(29), { id: 5, name: 'A' }]));
+  await assertSucceeds(setDoc(doc(db('carol'), 'spaces/s30'), newSpace('carol', { sections: many(30) })));
+  await assertFails(setDoc(doc(db('carol'), 'spaces/sx'), newSpace('carol', { sections: [1] })));
+});
+
+test('záznam s nezmyselným dátumom neprejde', async () => {
+  await seedLog();
+  await assertFails(setDoc(doc(db('bob'), 'spaces/kosenie/entries/z'), newEntry('bob', { date: '2026-99-99' })));
 });

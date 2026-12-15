@@ -1,13 +1,15 @@
 rules_version = '2';
 
-// Pravidlá pre databázu Priestor – verzia 3 (ručné poradie úloh – pole order).
+// Pravidlá pre databázu Priestor – verzia 4 (checklisty, zneplatnenie pozvánok pri odobratí člena, kontrola sekcií).
 // Princípy:
 //  - oblasť (space) aj jej úlohy vidí a mení iba člen tej oblasti,
 //  - každý zápis má presne určené polia, typy a maximálne dĺžky,
 //  - autor úlohy sa nedá sfalšovať ani neskôr zmeniť,
 //  - člen môže meniť iba svoje meno, vlastník iba odoberať členov,
 //  - pozvánka platí najviac 7 dní a kód má 8 znakov,
-//  - činnosť v kalendári činností je oblasť s kind == 'log'; jej záznamy sú v podkolekcii entries.
+//  - pozvánka prestane platiť, keď jej autor už nie je členom alebo keď vlastník niekoho odobral,
+//  - činnosť v kalendári činností je oblasť s kind == 'log'; jej záznamy sú v podkolekcii entries,
+//  - checklist je oblasť s kind == 'checklist'; jeho položky sú v podkolekcii tasks (done = zaškrtnuté).
 // Vložte do Firebase konzoly: Firestore Database → Rules → Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -21,10 +23,30 @@ service cloud.firestore {
     function optStr(v, max) { return v == null || str(v, max); }
     function optTime(v) { return v == null || v is timestamp; }
 
-    // Platná pozvánka do danej oblasti?
-    function inviteOk(spaceId, code) {
-      let inv = get(/databases/$(database)/documents/invites/$(code));
-      return inv.data.spaceId == spaceId && inv.data.expiresAt > request.time;
+    // Platná pozvánka do danej oblasti? (space = súčasné údaje oblasti)
+    //  - autor pozvánky musí byť stále členom,
+    //  - pozvánky vytvorené pred posledným odobratím člena neplatia, aby sa odobratý nevrátil starým kódom.
+    function inviteOk(spaceId, code, space) {
+      let inv = get(/databases/$(database)/documents/invites/$(code)).data;
+      return inv.spaceId == spaceId
+        && inv.expiresAt > request.time
+        && inv.createdBy in space.members
+        && (!('invitesValidFrom' in space) || inv.createdAt > space.invitesValidFrom);
+    }
+
+    // Sekcie: najviac 30, každá iba { id, name } s obmedzenou dĺžkou. (Pravidlá nemajú cykly, preto výpis.)
+    function sectionOk(l, i) {
+      return l.size() <= i
+        || (l[i] is map && l[i].keys().hasOnly(['id', 'name']) && text(l[i].id, 64) && str(l[i].name, 200));
+    }
+    function sectionsOk(l) {
+      return l is list && l.size() <= 30
+        && sectionOk(l, 0) && sectionOk(l, 1) && sectionOk(l, 2) && sectionOk(l, 3) && sectionOk(l, 4)
+        && sectionOk(l, 5) && sectionOk(l, 6) && sectionOk(l, 7) && sectionOk(l, 8) && sectionOk(l, 9)
+        && sectionOk(l, 10) && sectionOk(l, 11) && sectionOk(l, 12) && sectionOk(l, 13) && sectionOk(l, 14)
+        && sectionOk(l, 15) && sectionOk(l, 16) && sectionOk(l, 17) && sectionOk(l, 18) && sectionOk(l, 19)
+        && sectionOk(l, 20) && sectionOk(l, 21) && sectionOk(l, 22) && sectionOk(l, 23) && sectionOk(l, 24)
+        && sectionOk(l, 25) && sectionOk(l, 26) && sectionOk(l, 27) && sectionOk(l, 28) && sectionOk(l, 29);
     }
 
     match /spaces/{spaceId} {
@@ -34,8 +56,8 @@ service cloud.firestore {
       function namesDiff() { return request.resource.data.memberNames.diff(resource.data.memberNames); }
 
       function validSpace(d) {
-        return d.keys().hasOnly(['name', 'ownerId', 'members', 'memberNames', 'sections', 'color', 'createdAt', 'lastJoinCode', 'kind'])
-          && (!('kind' in d) || d.kind == 'log')
+        return d.keys().hasOnly(['name', 'ownerId', 'members', 'memberNames', 'sections', 'color', 'createdAt', 'lastJoinCode', 'kind', 'invitesValidFrom'])
+          && (!('kind' in d) || d.kind in ['log', 'checklist'])
           && text(d.name, 100)
           && d.ownerId is string
           && d.members is list && d.members.size() >= 1 && d.members.size() <= 50
@@ -56,19 +78,23 @@ service cloud.firestore {
         && request.resource.data.members == [me()]
         && request.resource.data.createdAt == request.time
         && !('lastJoinCode' in request.resource.data)
+        && !('invitesValidFrom' in request.resource.data)
+        && sectionsOk(request.resource.data.sections)
         && myNameOk();
 
       allow update: if validSpace(request.resource.data)
         && request.resource.data.ownerId == resource.data.ownerId
         && myNameOk()
+        && (!('sections' in changed()) || sectionsOk(request.resource.data.sections))
         && (
           // člen: názov, sekcie, farba, vlastné meno
           (isMember()
             && changed().hasOnly(['name', 'sections', 'color', 'memberNames'])
             && namesDiff().affectedKeys().hasOnly([me()]))
-          // vlastník: navyše môže odoberať iných členov (seba nie)
+          // vlastník: navyše môže odoberať iných členov (seba nie) a zneplatniť doterajšie pozvánky
           || (isOwner()
-            && changed().hasOnly(['name', 'sections', 'color', 'members', 'memberNames'])
+            && changed().hasOnly(['name', 'sections', 'color', 'members', 'memberNames', 'invitesValidFrom'])
+            && (!('invitesValidFrom' in changed()) || request.resource.data.invitesValidFrom == request.time)
             && me() in request.resource.data.members
             && resource.data.members.hasAll(request.resource.data.members)
             && namesDiff().addedKeys().union(namesDiff().changedKeys()).hasOnly([me()]))
@@ -83,7 +109,8 @@ service cloud.firestore {
             && request.resource.data.members == resource.data.members.concat([me()])
             && namesDiff().affectedKeys().hasOnly([me()])
             && request.resource.data.lastJoinCode is string
-            && inviteOk(spaceId, request.resource.data.lastJoinCode))
+            && request.resource.data.lastJoinCode.matches('^[A-Z0-9]{8}$')
+            && inviteOk(spaceId, request.resource.data.lastJoinCode, resource.data))
         );
 
       allow delete: if isOwner();
@@ -131,7 +158,7 @@ service cloud.firestore {
 
         function validEntry(d) {
           return d.keys().hasOnly(['date', 'note', 'createdBy', 'createdByName', 'createdAt'])
-            && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && d.date is string && d.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
             && str(d.note, 1000)
             && d.createdBy is string
             && str(d.createdByName, 100);
@@ -155,7 +182,7 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if signedIn() && resource.data.createdBy == me();
       allow create: if signedIn()
-        && code.size() == 8
+        && code.matches('^[A-Z0-9]{8}$')
         && request.resource.data.keys().hasOnly(['spaceId', 'spaceName', 'createdBy', 'createdAt', 'expiresAt'])
         && request.resource.data.createdBy == me()
         && request.resource.data.spaceId is string

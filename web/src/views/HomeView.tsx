@@ -50,6 +50,13 @@ export function HomeView({ ctx }: { ctx: Ctx }) {
             <span className="card-sub">Kedy ste kosili, polievali, menili olej</span>
           </span>
         </button>
+        <button type="button" className="card card-log" onClick={() => navigate('/check')}>
+          <span className="card-icon"><Icon name="checklist" size={26} /></span>
+          <span className="card-text">
+            <span className="card-title">Checklisty</span>
+            <span className="card-sub">Mám všetko zbalené na dovolenku?</span>
+          </span>
+        </button>
       </div>
     </div>
   );

@@ -42,9 +42,10 @@
             android:name=".reminders.ReminderReceiver"
             android:exported="false" />
 
+        <!-- Systémové udalosti prídu aj do neverejného receivera; iné aplikácie ho tak nemôžu spúšťať. -->
         <receiver
             android:name=".reminders.BootReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

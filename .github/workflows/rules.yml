@@ -6,6 +6,9 @@ on:
     paths: ['firebase/**', 'firebase.json', '.github/workflows/rules.yml']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   rules:
     runs-on: ubuntu-latest

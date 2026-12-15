@@ -2,7 +2,7 @@
 
 export interface Section { id: string; name: string }
 
-/** Oblasť (Domov, Nákup…) alebo činnosť v kalendári činností (kind === 'log'). */
+/** Oblasť (Domov, Nákup…), činnosť v kalendári činností (kind === 'log') alebo checklist (kind === 'checklist'). */
 export interface Space {
   id: string;
   name: string;
@@ -16,6 +16,10 @@ export interface Space {
 
 export const KIND_LOG = 'log';
 export const isLog = (s: Space) => s.kind === KIND_LOG;
+export const KIND_CHECKLIST = 'checklist';
+export const isChecklist = (s: Space) => s.kind === KIND_CHECKLIST;
+/** Bežná oblasť s úlohami. */
+export const isArea = (s: Space) => s.kind === null;
 
 export interface TaskItem {
   id: string;
@@ -64,6 +68,10 @@ export const taskOrder = (a: TaskItem, b: TaskItem) => {
   if (a.dueAt != null && b.dueAt != null && a.dueAt !== b.dueAt) return a.dueAt - b.dueAt;
   return b.createdAt - a.createdAt;
 };
+
+/** Poradie v checkliste: ako ich niekto poukladal, nové na konci. Zaškrtnutie poradie nemení. */
+export const checklistOrder = (a: TaskItem, b: TaskItem) =>
+  (a.order ?? Infinity) === (b.order ?? Infinity) ? a.createdAt - b.createdAt : (a.order ?? Infinity) - (b.order ?? Infinity);
 
 export const INVITE_LEN = 8;
 

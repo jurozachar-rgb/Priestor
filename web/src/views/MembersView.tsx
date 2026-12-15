@@ -1,30 +1,27 @@
 import { useState } from 'react';
 import { SITE_URL } from '../config';
 import { navigate } from '../hooks';
-import { isLog, type Space } from '../model';
+import { isChecklist, isLog, type Space } from '../model';
 import * as Repo from '../repo';
 import { ConfirmDialog, Icon, IconButton, Modal } from '../ui';
 
 export function MembersView({ space }: { space: Space }) {
   const me = Repo.currentUser()?.uid;
   const isOwner = space.ownerId === me;
-  const log = isLog(space);
+  const t = texts(space);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ uid: string; name: string } | null>(null);
-  const back = log ? `/log/${space.id}` : `/s/${space.id}`;
 
   return (
     <div className="page">
       <header className="page-head">
-        <IconButton icon="back" label="Späť" onClick={() => navigate(back)} />
+        <IconButton icon="back" label="Späť" onClick={() => navigate(t.back)} />
         <h1 className="page-title grow">Členovia · {space.name}</h1>
       </header>
       <p className="muted measure">
-        {log
-          ? 'Túto činnosť a jej záznamy vidia iba ľudia v zozname nižšie. Ostatné vaše činnosti ani oblasti sa im nezobrazia.'
-          : 'Túto oblasť vidia iba ľudia v zozname nižšie. Ostatné vaše oblasti sa im nezobrazia.'}
+        {t.who}
       </p>
       <button type="button" className="primary" disabled={busy} onClick={async () => {
         setBusy(true); setError(null);
@@ -52,10 +49,10 @@ export function MembersView({ space }: { space: Space }) {
         })}
       </ul>
 
-      {code && <InviteDialog space={space} code={code} log={log} onClose={() => setCode(null)} />}
+      {code && <InviteDialog space={space} code={code} onClose={() => setCode(null)} />}
       {removing && (
         <ConfirmDialog title={`Odobrať ${removing.name}?`}
-          text={log ? 'Prestane vidieť túto činnosť aj jej záznamy.' : 'Prestane vidieť túto oblasť aj jej úlohy.'}
+          text={`${t.removed} Zároveň prestanú platiť všetky doteraz poslané pozvánky.`}
           confirm="Odobrať" onClose={() => setRemoving(null)}
           onConfirm={() => { Repo.removeMember(space.id, removing.uid); setRemoving(null); }} />
       )}
@@ -63,9 +60,31 @@ export function MembersView({ space }: { space: Space }) {
   );
 }
 
-function InviteDialog({ space, code, log, onClose }: { space: Space; code: string; log: boolean; onClose: () => void }) {
+function texts(space: Space) {
+  if (isLog(space)) {
+    return {
+      back: `/log/${space.id}`, join: 'k činnosti',
+      who: 'Túto činnosť a jej záznamy vidia iba ľudia v zozname nižšie. Ostatné vaše činnosti ani oblasti sa im nezobrazia.',
+      removed: 'Prestane vidieť túto činnosť aj jej záznamy.',
+    };
+  }
+  if (isChecklist(space)) {
+    return {
+      back: `/check/${space.id}`, join: 'k checklistu',
+      who: 'Tento checklist vidia a zaškrtávajú iba ľudia v zozname nižšie. Ostatné vaše checklisty ani oblasti sa im nezobrazia.',
+      removed: 'Prestane vidieť tento checklist.',
+    };
+  }
+  return {
+    back: `/s/${space.id}`, join: 'do oblasti',
+    who: 'Túto oblasť vidia iba ľudia v zozname nižšie. Ostatné vaše oblasti sa im nezobrazia.',
+    removed: 'Prestane vidieť túto oblasť aj jej úlohy.',
+  };
+}
+
+function InviteDialog({ space, code, onClose }: { space: Space; code: string; onClose: () => void }) {
   const link = `${SITE_URL}/join/${code}`;
-  const text = `Pridaj sa ${log ? 'k činnosti' : 'do oblasti'} „${space.name}“ v aplikácii Priestor.\n${link}\nKód: ${code}`;
+  const text = `Pridaj sa ${texts(space).join} „${space.name}“ v aplikácii Priestor.\n${link}\nKód: ${code}`;
   const [copied, setCopied] = useState(false);
   const canShare = typeof navigator.share === 'function';
   return (

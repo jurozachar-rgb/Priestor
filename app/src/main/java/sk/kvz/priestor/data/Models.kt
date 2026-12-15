@@ -15,10 +15,13 @@ data class Space(
     val memberNames: Map<String, String>,
     val sections: List<Section>,
     val color: Int,
-    /** „log“ = činnosť v kalendári činností (Kosenie…), inak bežná oblasť s úlohami. */
+    /** „log“ = činnosť v kalendári činností (Kosenie…), „checklist“ = checklist, null = bežná oblasť s úlohami. */
     val kind: String? = null,
 ) {
     val isLog: Boolean get() = kind == KIND_LOG
+    val isChecklist: Boolean get() = kind == KIND_CHECKLIST
+    /** Bežná oblasť s úlohami. */
+    val isArea: Boolean get() = kind == null
     fun sectionName(sectionId: String?): String? = sections.firstOrNull { it.id == sectionId }?.name
 }
 
@@ -40,19 +43,21 @@ data class TaskItem(
     val order: Double? = null,
 )
 
-@Suppress("UNCHECKED_CAST")
+// Údaje oblasti píšu aj iní členovia – nesprávny typ ani zdvojené ID nesmú zhodiť aplikáciu.
 internal fun DocumentSnapshot.toSpace(): Space? {
-    val name = getString("name") ?: return null
-    val sections = (get("sections") as? List<Map<String, Any?>>).orEmpty().mapNotNull { m ->
+    val name = get("name") as? String ?: return null
+    val sections = (get("sections") as? List<*>).orEmpty().mapNotNull { item ->
+        val m = item as? Map<*, *> ?: return@mapNotNull null
         val id = m["id"] as? String ?: return@mapNotNull null
         Section(id, m["name"] as? String ?: "")
-    }
+    }.distinctBy { it.id }
     return Space(
         id = id,
         name = name,
         ownerId = getString("ownerId") ?: "",
-        members = (get("members") as? List<String>).orEmpty(),
-        memberNames = (get("memberNames") as? Map<String, String>).orEmpty(),
+        members = (get("members") as? List<*>).orEmpty().filterIsInstance<String>().distinct(),
+        memberNames = (get("memberNames") as? Map<*, *>).orEmpty().entries
+            .mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap(),
         sections = sections,
         color = (getLong("color") ?: 0L).toInt(),
         kind = getString("kind"),
@@ -60,6 +65,7 @@ internal fun DocumentSnapshot.toSpace(): Space? {
 }
 
 const val KIND_LOG = "log"
+const val KIND_CHECKLIST = "checklist"
 
 /** Jeden záznam v kalendári činností – kedy sa činnosť robila. */
 data class LogEntry(

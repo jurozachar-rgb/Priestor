@@ -23,6 +23,9 @@ const paths = {
   copy: 'M9 18q-.82 0-1.41-.59T7 16V4q0-.82.59-1.41T9 2h9q.82 0 1.41.59T20 4v12q0 .82-.59 1.41T18 18zm-4 4q-.82 0-1.41-.59T3 20V7q0-.42.29-.71T4 6t.71.29T5 7v13h10q.42 0 .71.29T16 21t-.29.71T15 22z',
   drag: 'M9 20q-.82 0-1.41-.59T7 18t.59-1.41T9 16t1.41.59T11 18t-.59 1.41T9 20m6 0q-.82 0-1.41-.59T13 18t.59-1.41T15 16t1.41.59T17 18t-.59 1.41T15 20m-6-6q-.82 0-1.41-.59T7 12t.59-1.41T9 10t1.41.59T11 12t-.59 1.41T9 14m6 0q-.82 0-1.41-.59T13 12t.59-1.41T15 10t1.41.59T17 12t-.59 1.41T15 14M9 8q-.82 0-1.41-.59T7 6t.59-1.41T9 4t1.41.59T11 6t-.59 1.41T9 8m6 0q-.82 0-1.41-.59T13 6t.59-1.41T15 4t1.41.59T17 6t-.59 1.41T15 8',
   history: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zm0 2a7 7 0 1 1 0 14a7 7 0 1 1 0-14zm-1 2h2v5.4l3.6 2.1-1 1.7-4.6-2.7z',
+  checklist: 'M3.7 8.9 1.6 6.8a1 1 0 0 1 1.4-1.4l1.4 1.4 3-3a1 1 0 0 1 1.4 1.4L5.1 8.9a1 1 0 0 1-1.4 0M12 6h9a1 1 0 0 1 0 2h-9a1 1 0 0 1 0-2M3.7 18.4l-2.1-2.1A1 1 0 0 1 3 14.9l1.4 1.4 3-3a1 1 0 0 1 1.4 1.4l-3.7 3.7a1 1 0 0 1-1.4 0M12 15.5h9a1 1 0 0 1 0 2h-9a1 1 0 0 1 0-2',
+  up: 'm12 10.8-3.9 3.9q-.28.28-.7.28t-.7-.28-.28-.7.28-.7l4.6-4.6q.15-.15.32-.21T12 8.43t.38.06.32.21l4.6 4.6q.28.27.28.7t-.28.7-.7.28-.7-.28z',
+  down: 'm12 12.6 3.9-3.9q.28-.28.7-.28t.7.28.28.7-.28.7l-4.6 4.6q-.15.15-.33.21t-.37.07-.38-.07-.32-.21l-4.6-4.6q-.28-.27-.28-.7t.28-.7.7-.28.7.28z',
   check: 'm9.55 15.15 8.48-8.48q.3-.3.7-.3t.7.3.3.71-.3.71l-9.18 9.2q-.3.3-.7.3t-.7-.3L4.55 13q-.3-.3-.29-.71t.31-.71.71-.3.71.3z',
 } as const;
 
@@ -37,9 +40,11 @@ export function Icon({ name, size = 22, label }: { name: IconName; size?: number
   );
 }
 
-export function IconButton({ icon, label, onClick, danger }: { icon: IconName; label: string; onClick: () => void; danger?: boolean }) {
+export function IconButton({ icon, label, onClick, danger, disabled }: {
+  icon: IconName; label: string; onClick: () => void; danger?: boolean; disabled?: boolean;
+}) {
   return (
-    <button type="button" className={`icon-btn${danger ? ' danger' : ''}`} onClick={onClick} title={label} aria-label={label}>
+    <button type="button" className={`icon-btn${danger ? ' danger' : ''}`} onClick={onClick} disabled={disabled} title={label} aria-label={label}>
       <Icon name={icon} />
     </button>
   );
@@ -84,8 +89,8 @@ export function ConfirmDialog({ title, text, confirm, onClose, onConfirm }: {
   );
 }
 
-export function TextInputDialog({ title, initial, confirm, onClose, onConfirm }: {
-  title: string; initial: string; confirm: string; onClose: () => void; onConfirm: (v: string) => void;
+export function TextInputDialog({ title, initial, confirm, maxLength = 100, onClose, onConfirm }: {
+  title: string; initial: string; confirm: string; maxLength?: number; onClose: () => void; onConfirm: (v: string) => void;
 }) {
   const [v, setV] = useState(initial);
   return (
@@ -94,7 +99,7 @@ export function TextInputDialog({ title, initial, confirm, onClose, onConfirm }:
       <button type="submit" form="text-input" className="primary" disabled={!v.trim()}>{confirm}</button>
     </>}>
       <form id="text-input" onSubmit={(e) => { e.preventDefault(); if (v.trim()) onConfirm(v); }}>
-        <input className="field" value={v} maxLength={100} onChange={(e) => setV(e.target.value)} autoFocus />
+        <input className="field" value={v} maxLength={maxLength} onChange={(e) => setV(e.target.value)} autoFocus />
       </form>
     </Modal>
   );

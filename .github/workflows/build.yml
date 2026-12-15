@@ -3,8 +3,9 @@ name: Build
 # Zostaví aplikáciu pri každom nahratí kódu a zverejní APK ako GitHub release.
 #
 # GitHub secrets (Settings → Secrets and variables → Actions):
-#  SIGNING_PASSWORD      – nepovinné; heslo k vlastnému kľúču (potrebné až pre Google Play).
-#                          Bez neho sa ostrá verzia podpíše testovacím kľúčom z repozitára.
+#  SIGNING_KEYSTORE      – vlastný podpisový kľúč (súbor .jks) zakódovaný v base64, alias „priestor“.
+#  SIGNING_PASSWORD      – heslo k nemu. Bez týchto dvoch sa ostrá verzia podpíše testovacím kľúčom
+#                          z verejného repozitára, čo nie je bezpečné – viď SECURITY.md.
 #  GOOGLE_SERVICES_JSON  – nepovinné, inak sa použije app/google-services.json
 
 on:
@@ -42,18 +43,18 @@ jobs:
             cp ci/google-services.placeholder.json app/google-services.json
           fi
 
-      # Podpisový kľúč je v repozitári zašifrovaný (AES-256). Heslo je iba v GitHub secret SIGNING_PASSWORD.
+      # Podpisový kľúč ani heslo nie sú v repozitári, iba v GitHub secrets.
       - name: Podpisový kľúč
         id: keystore
         env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          if [ -n "$SIGNING_PASSWORD" ]; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
-              -in ci/upload-keystore.jks.enc -out "$RUNNER_TEMP/upload.jks" -pass env:SIGNING_PASSWORD
+          if [ -n "$SIGNING_KEYSTORE" ] && [ -n "$SIGNING_PASSWORD" ]; then
+            printf '%s' "$SIGNING_KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.jks"
             echo "path=$RUNNER_TEMP/upload.jks" >> "$GITHUB_OUTPUT"
           else
-            echo "Secret SIGNING_PASSWORD nie je nastavený – ostrá verzia sa podpíše testovacím kľúčom."
+            echo "::warning::Chýba SIGNING_KEYSTORE alebo SIGNING_PASSWORD – APK sa podpíše verejným testovacím kľúčom (viď SECURITY.md)."
           fi
 
       # Ostrá verzia: nie je ladiaca (debuggable), kód je zmenšený a zatemnený (R8), podpísaná vlastným kľúčom.

@@ -104,6 +104,19 @@ private fun SignedIn(
                 onJoin = { joinDialogCode = "" },
                 onSettings = { nav.navigate("settings") },
                 onLog = { nav.navigate("log") },
+                onChecklists = { nav.navigate("checklists") },
+            )
+        }
+        composable("checklists") {
+            ChecklistsScreen(onOpen = { nav.navigate("checklist/$it") }, onBack = { nav.popBackStack() })
+        }
+        composable("checklist/{id}", arguments = spaceArg) { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            ChecklistScreen(
+                spaceId = id,
+                onBack = { nav.popBackStack() },
+                onMembers = { nav.navigate("members/$id") },
+                onGone = { if (!nav.popBackStack("checklists", inclusive = false)) nav.popBackStack("spaces", inclusive = false) },
             )
         }
         composable(
@@ -123,7 +136,12 @@ private fun SignedIn(
             val space by flow.collectAsStateWithLifecycle(initialValue = null)
             LaunchedEffect(space) {
                 val s = space ?: return@LaunchedEffect
-                nav.navigate(if (s.isLog) "log?select=${s.id}" else "space/${s.id}") {
+                val route = when {
+                    s.isLog -> "log?select=${s.id}"
+                    s.isChecklist -> "checklist/${s.id}"
+                    else -> "space/${s.id}"
+                }
+                nav.navigate(route) {
                     popUpTo("open/{id}") { inclusive = true }
                 }
             }

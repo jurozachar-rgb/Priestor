@@ -222,6 +222,23 @@ textarea.field { resize: vertical; }
 .task:hover .drag-handle { opacity: 1; }
 .task.dragging { opacity: .45; background: var(--surface-2); }
 
+/* ---------- Checklisty ---------- */
+.shell.narrow .quick-add.inline { flex-wrap: nowrap; }
+.shell.narrow .quick-add.inline .field { flex-basis: 0; }
+.check-bar { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+.check-progress { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; }
+.check-progress progress {
+  display: block; width: 100%; height: 6px; margin-top: 6px; border: 0; border-radius: 3px; overflow: hidden;
+  appearance: none; background: var(--surface-3);
+}
+.check-progress progress::-webkit-progress-bar { background: var(--surface-3); }
+.check-progress progress::-webkit-progress-value { background: var(--primary); }
+.check-progress progress::-moz-progress-bar { background: var(--primary); }
+.check-label { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 48px; padding: 8px 0; cursor: pointer; }
+.check-item.checked .task-title { color: var(--muted); }
+.check-tools { display: flex; flex: none; }
+.check-tools .icon-btn:disabled { opacity: .25; }
+
 /* ---------- Návrhy pri písaní ---------- */
 .suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: -10px 0 14px; }
 .stack .suggestions { margin: 6px 0 0; }

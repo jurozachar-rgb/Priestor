@@ -64,6 +64,7 @@ fun MembersScreen(spaceId: String, onBack: () -> Unit) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (s.isLog) "Túto činnosť a jej záznamy vidia iba ľudia v zozname nižšie. Ostatné vaše činnosti ani oblasti sa im nezobrazia."
+                        else if (s.isChecklist) "Tento checklist vidia a zaškrtávajú iba ľudia v zozname nižšie. Ostatné vaše checklisty ani oblasti sa im nezobrazia."
                         else "Túto oblasť vidia iba ľudia v zozname nižšie. Ostatné vaše oblasti sa im nezobrazia.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -112,7 +113,7 @@ fun MembersScreen(spaceId: String, onBack: () -> Unit) {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val what = if (s.isLog) "k činnosti" else "do oblasti"
+                        val what = if (s.isLog) "k činnosti" else if (s.isChecklist) "k checklistu" else "do oblasti"
                         val text = "Pridaj sa $what „${s.name}“ v aplikácii Priestor.\n$link\nKód: $code"
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                         context.startActivity(Intent.createChooser(send, "Poslať pozvánku"))
@@ -128,7 +129,10 @@ fun MembersScreen(spaceId: String, onBack: () -> Unit) {
         removing?.let { (uid, name) ->
             ConfirmDialog(
                 "Odobrať $name?",
-                if (s.isLog) "Prestane vidieť túto činnosť aj jej záznamy." else "Prestane vidieť túto oblasť aj jej úlohy.",
+                (if (s.isLog) "Prestane vidieť túto činnosť aj jej záznamy."
+                else if (s.isChecklist) "Prestane vidieť tento checklist."
+                else "Prestane vidieť túto oblasť aj jej úlohy.") +
+                    " Zároveň prestanú platiť všetky doteraz poslané pozvánky.",
                 "Odobrať",
                 onDismiss = { removing = null },
             ) {

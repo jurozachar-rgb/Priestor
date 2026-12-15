@@ -28,7 +28,7 @@ export function JoinDialog({ initialCode, onClose, onJoined }: {
       <button type="submit" form="join" className="primary" disabled={busy || !code.trim()}>{busy ? 'Pripájam…' : 'Pripojiť'}</button>
     </>}>
       <form id="join" onSubmit={(e) => { e.preventDefault(); if (!busy && code.trim()) submit(); }}>
-        <p>Zadajte kód pozvánky do oblasti alebo činnosti, ktorý vám niekto poslal.</p>
+        <p>Zadajte kód pozvánky do oblasti, činnosti alebo checklistu, ktorý vám niekto poslal.</p>
         <label className="label" htmlFor="join-code">Kód</label>
         <input id="join-code" className={`field code-field${error ? ' invalid' : ''}`} value={code} autoFocus
           maxLength={12} autoComplete="off" spellCheck={false} placeholder={'X'.repeat(INVITE_LEN)}
@@ -53,7 +53,7 @@ export function NewSpaceDialog({ onClose, onCreate, usedColors = [] }: {
     </>}>
       <form id="new-space" className="stack" onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim()) onCreate(name, sections.split(',').map((s) => s.trim()).filter(Boolean), color);
+        if (name.trim()) onCreate(name, sections.split(',').map((s) => s.trim().slice(0, 100)).filter(Boolean).slice(0, 30), color);
       }}>
         <div>
           <label className="label" htmlFor="ns-name">Názov</label>
