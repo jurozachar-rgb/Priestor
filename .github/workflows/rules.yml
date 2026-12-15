@@ -23,7 +23,7 @@ jobs:
           node-version: 22
       - name: Inštalácia
         working-directory: firebase/test
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Testy v emulátore
         run: |
           firebase/test/node_modules/.bin/firebase emulators:exec --only firestore --project demo-priestor \
@@ -41,6 +41,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Inštalácia
+        working-directory: firebase/test
+        run: npm ci --no-audit --no-fund
       - name: Zverejniť pravidlá Firestore
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -51,5 +54,5 @@ jobs:
           fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          npx --yes firebase-tools@14.11.0 deploy --only firestore:rules --project td-app-67ad6 --non-interactive
+          firebase/test/node_modules/.bin/firebase deploy --only firestore:rules --project td-app-67ad6 --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"

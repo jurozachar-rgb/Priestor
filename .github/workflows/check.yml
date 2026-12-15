@@ -19,19 +19,13 @@ jobs:
           node-version: 22
       - name: Inštalácia
         working-directory: web
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Kontrola typov a zostavenie
         working-directory: web
         run: npm run build
       - name: Známe zraniteľnosti v knižniciach, ktoré idú do prehliadača
         working-directory: web
         run: npm audit --omit=dev --audit-level=high
-      - name: DOCASNE lock
-        if: always()
-        run: |
-          (cd firebase/test && npm install --package-lock-only --no-audit --no-fund)
-          for f in web firebase/test; do echo "LOCK-START $f"; gzip -9c $f/package-lock.json | base64 -w 4000; echo "LOCK-END $f"; done
-          grep -o '<meta http-equiv[^>]*>' web/dist/index.html
 
   android:
     runs-on: ubuntu-latest

@@ -31,7 +31,7 @@ jobs:
           node-version: 22
       - name: Inštalácia
         working-directory: web
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Kontrola typov a zostavenie
         working-directory: web
         run: npm run build
