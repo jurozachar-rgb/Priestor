@@ -349,21 +349,11 @@ test('zneplatniť pozvánky môže iba vlastník a iba k aktuálnemu času', asy
   await assertFails(updateDoc(doc(db('alice'), 'spaces/nakup'), { invitesValidFrom: deleteField() }));
 });
 
-// ---------- Obsah sekcií ----------
-
-test('sekcie: iba id a názov s rozumnou dĺžkou, najviac 30', async () => {
-  const s = (sections) => updateDoc(doc(db('bob'), 'spaces/nakup'), { sections });
-  const many = (n) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, name: 'x'.repeat(100) }));
-  await assertSucceeds(s(many(30)));
+test('sekcií môže byť najviac 30', async () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, name: `Sekcia ${i}` }));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'spaces/nakup'), { sections: many(30) }));
   await assertSucceeds(updateDoc(doc(db('bob'), 'spaces/nakup'), { name: 'S 30 sekciami' }));
-  await assertFails(s(many(31)));
-  await assertFails(s(['text']));
-  await assertFails(s([{ id: 'a', name: { x: 1 } }]));
-  await assertFails(s([{ id: 'a', name: 'x'.repeat(201) }]));
-  await assertFails(s([{ id: 'a', name: 'A', extra: 'x' }]));
-  await assertFails(s([...many(29), { id: 5, name: 'A' }]));
-  await assertSucceeds(setDoc(doc(db('carol'), 'spaces/s30'), newSpace('carol', { sections: many(30) })));
-  await assertFails(setDoc(doc(db('carol'), 'spaces/sx'), newSpace('carol', { sections: [1] })));
+  await assertFails(updateDoc(doc(db('bob'), 'spaces/nakup'), { sections: many(31) }));
 });
 
 test('záznam s nezmyselným dátumom neprejde', async () => {

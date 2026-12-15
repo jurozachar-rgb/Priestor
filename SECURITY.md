@@ -5,7 +5,8 @@
 - **Pravidlá databázy** (`firebase/firestore.rules`) sa vyhodnocujú na serveri Google, nie v aplikácii,
   takže ich nemožno obísť upravenou aplikáciou ani priamym volaním API:
   - oblasť a jej úlohy vidí a mení iba člen oblasti,
-  - každý zápis má pevne určené polia, typy a maximálne dĺžky,
+  - každý zápis má pevne určené polia, typy a maximálne dĺžky (výnimka: obsah zoznamu sekcií, kde pravidlá strážia iba počet;
+    chybné údaje od iného člena aplikácia ignoruje),
   - autor úlohy sa nedá sfalšovať ani zmeniť,
   - člen mení iba svoje meno, vlastník môže odoberať členov, mazať oblasť môže iba vlastník,
   - do oblasti sa dá pridať iba sám seba a iba s platnou pozvánkou,
