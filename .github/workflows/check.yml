@@ -44,11 +44,14 @@ jobs:
       - name: Android SDK licencie
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: Testy a zostavenie ostrej verzie (testovací podpis)
-        run: ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+        run: ./gradlew --no-daemon testReleaseUnitTest assembleRelease assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           retention-days: 3
 
   # Nainštaluje ostrú verziu do emulátora a overí, že sa spustí a nespadne (aj po zmenšení kódu cez R8).
@@ -60,6 +63,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: apk
+      - run: find . -mindepth 2 -name '*.apk' -exec mv {} . \;
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Emulátor Firebase
+        working-directory: firebase/test
+        run: npm ci --no-audit --no-fund
       - name: Zapnúť KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -69,7 +83,11 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: bash ci/spustenie.sh app-release.apk
+          # najprv ostrá verzia, potom ladiaca s testom funkcií
+          script: |
+            bash ci/spustenie.sh app-release.apk
+            adb uninstall sk.kvz.priestor
+            bash ci/funkcie.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
