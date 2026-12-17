@@ -44,7 +44,12 @@ fun PriestorRoot(
             Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            null -> SignInScreen()
+            null -> {
+                // Po odhlásení zrušiť pripomienky a vyprázdniť widgety.
+                val context = LocalContext.current
+                LaunchedEffect(Unit) { Reminders.syncNow(context) }
+                SignInScreen()
+            }
             else -> SignedIn(joinCode, onJoinCodeHandled, openSpaceId, onOpenSpaceHandled)
         }
     }
@@ -72,7 +77,8 @@ private fun SignedIn(
     // Otvorenie oblasti z notifikácie
     LaunchedEffect(openSpaceId) {
         if (openSpaceId != null) {
-            nav.navigate("space/$openSpaceId") { launchSingleTop = true }
+            val route = if (openSpaceId == Reminders.OPEN_TODAY) "today" else "open/$openSpaceId"
+            nav.navigate(route) { launchSingleTop = true }
             onOpenSpaceHandled()
         }
     }
@@ -105,6 +111,13 @@ private fun SignedIn(
                 onSettings = { nav.navigate("settings") },
                 onLog = { nav.navigate("log") },
                 onChecklists = { nav.navigate("checklists") },
+                onToday = { nav.navigate("today") },
+            )
+        }
+        composable("today") {
+            TodayScreen(
+                onBack = { if (!nav.popBackStack()) nav.navigate("spaces") },
+                onActivity = { nav.navigate("log?select=$it") },
             )
         }
         composable("checklists") {
@@ -116,6 +129,7 @@ private fun SignedIn(
                 spaceId = id,
                 onBack = { nav.popBackStack() },
                 onMembers = { nav.navigate("members/$id") },
+                onOpenCopy = { nav.navigate("checklist/$it") { popUpTo("checklists") } },
                 onGone = { if (!nav.popBackStack("checklists", inclusive = false)) nav.popBackStack("spaces", inclusive = false) },
             )
         }

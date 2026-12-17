@@ -8,6 +8,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -125,6 +126,11 @@ object Repo {
         spaces.document(spaceId).update("color", color).logFailure("setColor")
     }
 
+    /** Činnosť: po koľkých dňoch od posledného záznamu pripomenúť. null = nepripomínať. */
+    fun setInterval(spaceId: String, days: Int?) {
+        spaces.document(spaceId).update("interval", days ?: FieldValue.delete()).logFailure("setInterval")
+    }
+
     fun updateSections(spaceId: String, sections: List<Section>) {
         spaces.document(spaceId)
             .update("sections", sections.map { mapOf("id" to it.id, "name" to it.name.trim()) })
@@ -239,15 +245,29 @@ object Repo {
         awaitClose { reg.remove() }
     }
 
+    /** Iba nesplnené úlohy – pre obrazovku Dnes. */
+    fun openTasksFlow(spaceId: String): Flow<List<TaskItem>> = callbackFlow {
+        val reg = spaces.document(spaceId).collection("tasks").whereEqualTo("done", false).addSnapshotListener { snap, e ->
+            if (e != null) { Log.w(TAG, "openTasks", e); trySend(emptyList()); return@addSnapshotListener }
+            trySend(snap?.documents?.mapNotNull { it.toTask(spaceId) }.orEmpty())
+        }
+        awaitClose { reg.remove() }
+    }
+
+    /** [existing] == null → nová úloha. */
     fun saveTask(
         spaceId: String,
-        taskId: String?,
+        existing: TaskItem?,
         title: String,
         note: String,
         sectionId: String?,
         dueAt: Long?,
         hasTime: Boolean,
+        repeat: String?,
+        assignee: String?,
     ) {
+        // opakovať sa dá iba úloha s termínom
+        val rep = if (repeat != null && dueAt != null) withAnchor(repeat, dueAt) else null
         val col = spaces.document(spaceId).collection("tasks")
         val data = mutableMapOf<String, Any?>(
             "title" to title.trim(),
@@ -256,7 +276,10 @@ object Repo {
             "dueAt" to dueAt?.toTimestamp(),
             "hasTime" to (dueAt != null && hasTime),
         )
-        if (taskId == null) {
+        // Nové polia posielame, iba keď treba – bežné úlohy tak vyzerajú rovnako ako doteraz.
+        if (rep != existing?.repeat) data["repeat"] = rep
+        if (assignee != existing?.assignee) data["assignee"] = assignee
+        if (existing == null) {
             data += mapOf(
                 "done" to false,
                 "doneAt" to null,
@@ -267,7 +290,7 @@ object Repo {
             )
             col.document().set(data).logFailure("addTask")
         } else {
-            col.document(taskId).update(data).logFailure("updateTask")
+            col.document(existing.id).update(data).logFailure("updateTask")
         }
     }
 
@@ -280,6 +303,58 @@ object Repo {
             )
         ).logFailure("setDone")
     }
+
+    /**
+     * Odškrtne úlohu. Opakovanej zároveň vytvorí ďalší výskyt. Vráti funkciu, ktorá to celé vezme späť.
+     * Ide o dva samostatné zápisy: ak ďalší výskyt už vytvoril niekto iný, server odmietne iba ten druhý.
+     */
+    fun completeTask(task: TaskItem): () -> Unit {
+        val due = task.dueAt
+        val repeat = task.repeat
+        val nextDue = if (due != null && repeat != null) nextDue(due, repeat) else null
+        if (due == null || repeat == null || nextDue == null) {
+            setDone(task, true)
+            return { setDone(task, false) }
+        }
+        val col = spaces.document(task.spaceId).collection("tasks")
+        val ref = col.document(task.id)
+        val nextRef = col.document(occurrenceId(task.id, nextDue))
+        ref.update(
+            mapOf("done" to true, "doneAt" to FieldValue.serverTimestamp(), "doneByName" to myName, "repeat" to null)
+        ).logFailure("completeTask")
+        val next = mutableMapOf<String, Any?>(
+            "title" to task.title,
+            "note" to task.note,
+            "sectionId" to task.sectionId,
+            "dueAt" to nextDue.toTimestamp(),
+            "hasTime" to task.hasTime,
+            "done" to false,
+            "doneAt" to null,
+            "doneByName" to null,
+            "repeat" to withAnchor(repeat, due),
+            "createdBy" to uid,
+            "createdByName" to myName,
+            "createdAt" to FieldValue.serverTimestamp(),
+        )
+        task.assignee?.let { next["assignee"] = it }
+        task.order?.let { next["order"] = it }
+        nextRef.set(next).logFailure("ďalší výskyt")
+        return {
+            ref.update(mapOf("done" to false, "doneAt" to null, "doneByName" to null, "repeat" to repeat))
+                .logFailure("undoComplete")
+            nextRef.delete().logFailure("undoComplete")
+        }
+    }
+
+    suspend fun getTask(spaceId: String, taskId: String): TaskItem? =
+        spaces.document(spaceId).collection("tasks").document(taskId).get().await().toTask(spaceId)
+
+    suspend fun openTasks(spaceId: String): List<TaskItem> =
+        spaces.document(spaceId).collection("tasks").whereEqualTo("done", false).get().await()
+            .documents.mapNotNull { it.toTask(spaceId) }
+
+    /** Počká, kým sa všetky lokálne zmeny odošlú na server (volá sa na pozadí). */
+    suspend fun flushWrites() { db.waitForPendingWrites().await() }
 
     /**
      * Uloží ručné poradie úloh – [orderedIds] sú ID úloh zhora nadol.
@@ -303,17 +378,30 @@ object Repo {
             .logFailure("deleteTask")
     }
 
-    /** Všetky nesplnené úlohy s termínom vo všetkých mojich oblastiach – pre pripomienky. */
-    suspend fun openTasksWithDue(): List<Pair<Space, TaskItem>> {
-        val mySpaces = spaces.whereArrayContains("members", uid).get().await()
-            .documents.mapNotNull { it.toSpace() }.filter { it.isArea }
-        return mySpaces.flatMap { space ->
-            spaces.document(space.id).collection("tasks").whereEqualTo("done", false).get().await()
-                .documents.mapNotNull { it.toTask(space.id) }
-                .filter { it.dueAt != null }
-                .map { space to it }
-        }
-    }
+    // ---------- Údaje pre kontrolu na pozadí (pripomienky, upozornenia, widget) ----------
+
+    suspend fun mySpaces(): List<Space> =
+        spaces.whereArrayContains("members", uid).get().await().documents.mapNotNull { it.toSpace() }
+
+    /**
+     * Nesplnené úlohy s termínom od [from]. Staršie netreba – pripomienka im už prišla. Kontrola beží každú
+     * štvrťhodinu, takže čítame naozaj iba to, čo treba (bezplatný limit databázy).
+     */
+    suspend fun tasksDueFrom(spaceId: String, from: Long): List<TaskItem> =
+        spaces.document(spaceId).collection("tasks").whereGreaterThanOrEqualTo("dueAt", from.toTimestamp()).get().await()
+            .documents.mapNotNull { it.toTask(spaceId) }.filter { !it.done }
+
+    /** Úlohy pridané po čase [after] (najviac 30). */
+    suspend fun tasksCreatedAfter(spaceId: String, after: Long): List<TaskItem> =
+        spaces.document(spaceId).collection("tasks").whereGreaterThan("createdAt", after.toTimestamp())
+            .orderBy("createdAt").limitToLast(30).get().await()
+            .documents.mapNotNull { it.toTask(spaceId) }
+
+    /** Posledný záznam činnosti, ktorý nie je v budúcnosti. */
+    suspend fun lastEntryDate(spaceId: String, today: LocalDate = LocalDate.now()): LocalDate? =
+        spaces.document(spaceId).collection("entries").whereLessThanOrEqualTo("date", today.toString())
+            .orderBy("date", Query.Direction.DESCENDING).limit(1).get().await()
+            .documents.firstOrNull()?.toLogEntry(spaceId)?.date
 
     // ---------- Checklisty ----------
 
@@ -331,6 +419,18 @@ object Repo {
         "createdByName" to myName,
         "createdAt" to FieldValue.serverTimestamp(),
     )
+
+    /** Vytvorí vlastnú kópiu checklistu: rovnaké položky a poradie, nič zaškrtnuté, zatiaľ bez členov. */
+    fun copyChecklist(name: String, color: Int, items: List<TaskItem>): String {
+        val id = createChecklist(name, color)
+        val col = spaces.document(id).collection("tasks")
+        items.withIndex().chunked(200).forEach { chunk ->
+            val b = db.batch()
+            chunk.forEach { (i, t) -> b.set(col.document(), newChecklistItem(t.title, i.toDouble())) }
+            b.commit().logFailure("copyChecklist")
+        }
+        return id
+    }
 
     fun addChecklistItem(spaceId: String, title: String, order: Double) {
         spaces.document(spaceId).collection("tasks").document().set(newChecklistItem(title, order))
@@ -378,8 +478,10 @@ object Repo {
         awaitClose { reg.remove() }
     }
 
-    fun addEntry(spaceId: String, date: LocalDate, note: String) {
-        spaces.document(spaceId).collection("entries").document().set(
+    /** Zapíše činnosť a vráti funkciu, ktorá zápis zruší. */
+    fun addEntry(spaceId: String, date: LocalDate, note: String): () -> Unit {
+        val ref = spaces.document(spaceId).collection("entries").document()
+        ref.set(
             mapOf(
                 "date" to date.toString(),
                 "note" to note.trim(),
@@ -388,6 +490,7 @@ object Repo {
                 "createdAt" to FieldValue.serverTimestamp(),
             )
         ).logFailure("addEntry")
+        return { ref.delete().logFailure("undoEntry") }
     }
 
     fun updateEntry(entry: LogEntry, date: LocalDate, note: String) {

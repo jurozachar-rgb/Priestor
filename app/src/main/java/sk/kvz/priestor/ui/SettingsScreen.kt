@@ -76,7 +76,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 supportingContent = {
                     Text(
                         (if (Reminders.canNotify(context)) "Zapnuté. " else "Vypnuté – ťuknite pre zapnutie. ") +
-                            "Termín s časom: hodinu vopred a v čase termínu. Bez času: deň vopred o 18:00 a v deň termínu o 8:00."
+                            "Termín s časom: hodinu vopred a v čase termínu. Bez času: deň vopred o 18:00 a v deň termínu o 8:00. Úlohu od iného člena telefón zistí zvyčajne do 15 minút. " +
+                            "Upozornenia na nové úlohy sa zapínajú v menu zdieľanej oblasti."
                     )
                 },
             )

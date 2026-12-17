@@ -70,7 +70,7 @@ export function ChecklistView({ space, ctx }: { space: Space; ctx: Ctx }) {
   const tasks = useTasks(space.id);
   const [quick, setQuick] = useState('');
   const [editing, setEditing] = useState<TaskItem | null>(null);
-  const [dialog, setDialog] = useState<null | 'rename' | 'color' | 'delete' | 'leave'>(null);
+  const [dialog, setDialog] = useState<null | 'copy' | 'rename' | 'color' | 'delete' | 'leave'>(null);
   const [drag, setDrag] = useState<{ id: string; items: TaskItem[] } | null>(null);
 
   const isOwner = space.ownerId === ctx.user.uid;
@@ -105,6 +105,7 @@ export function ChecklistView({ space, ctx }: { space: Space; ctx: Ctx }) {
         <h1 className="page-title grow">{space.name}</h1>
         <IconButton icon="personAdd" label="Členovia a pozvánky" onClick={() => navigate(`/s/${space.id}/members`)} />
         <Menu items={[
+          { label: 'Vytvoriť kópiu', onClick: () => setDialog('copy') },
           { label: 'Premenovať', onClick: () => setDialog('rename') },
           { label: 'Zmeniť farbu', onClick: () => setDialog('color') },
           isOwner
@@ -174,6 +175,14 @@ export function ChecklistView({ space, ctx }: { space: Space; ctx: Ctx }) {
       {editing && (
         <TextInputDialog title="Upraviť položku" initial={editing.title} confirm="Uložiť" maxLength={500} onClose={() => setEditing(null)}
           onConfirm={(v) => { Repo.renameChecklistItem(editing, v); setEditing(null); }} />
+      )}
+      {dialog === 'copy' && (
+        <TextInputDialog title="Názov kópie" initial={`${space.name.slice(0, 91)} – kópia`} confirm="Vytvoriť" onClose={() => setDialog(null)}
+          onConfirm={(v) => {
+            setDialog(null);
+            navigate(`/check/${Repo.copyChecklist(v, firstFreeColor((ctx.checklists ?? []).map((l) => l.color)), saved)}`);
+            ctx.toast({ text: 'Kópia je vytvorená, nič v nej nie je zaškrtnuté.' });
+          }} />
       )}
       {dialog === 'rename' && (
         <TextInputDialog title="Premenovať checklist" initial={space.name} confirm="Uložiť" onClose={() => setDialog(null)}

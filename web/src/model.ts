@@ -12,6 +12,8 @@ export interface Space {
   sections: Section[];
   color: number;
   kind: string | null;
+  /** Činnosť: pripomenúť, keď od posledného záznamu ubehne toľkoto dní. null = nepripomínať. */
+  interval: number | null;
 }
 
 export const KIND_LOG = 'log';
@@ -37,6 +39,10 @@ export interface TaskItem {
   createdAt: number;
   /** Ručné poradie (ťahanie myšou / prstom). null = úloha ešte nebola presúvaná. */
   order: number | null;
+  /** Opakovanie, napr. '1w' (pozri repeat.ts). null = neopakuje sa. */
+  repeat: string | null;
+  /** ID člena, ktorému úloha patrí. null = komukoľvek. */
+  assignee: string | null;
 }
 
 /** Záznam v kalendári činností. date je 'RRRR-MM-DD'. */
@@ -54,6 +60,10 @@ export interface User {
   email: string | null;
   photoURL: string | null;
 }
+
+/** Komu úloha patrí. Kto už nie je členom, neráta sa – úloha je zase pre všetkých. */
+export const assigneeOf = (s: Space, t: TaskItem) => (t.assignee && s.members.includes(t.assignee) ? t.assignee : null);
+export const memberName = (s: Space, id: string) => s.memberNames[id] ?? 'Neznámy';
 
 export const sectionName = (s: Space, id: string | null) => s.sections.find((x) => x.id === id)?.name ?? null;
 

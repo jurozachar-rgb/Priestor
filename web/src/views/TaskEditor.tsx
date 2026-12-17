@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isoDate, parseIso, timeValue } from '../format';
-import { type Space, type TaskItem, titleSuggestions } from '../model';
+import { type Space, type TaskItem, assigneeOf, memberName, titleSuggestions } from '../model';
+import { REPEAT_PRESETS, type RepeatUnit, baseRepeat, parseRepeat, repeatLabel } from '../repeat';
 import * as Repo from '../repo';
 import { Chip, ConfirmDialog, Modal, Suggestions } from '../ui';
 
@@ -16,6 +17,11 @@ export function TaskEditor({ space, task, defaultSectionId, onClose, allTasks = 
   const [sectionId, setSectionId] = useState<string | null>(task?.sectionId ?? defaultSectionId);
   const [date, setDate] = useState(due ? isoDate(due) : '');
   const [time, setTime] = useState(due && task?.hasTime ? timeValue(due) : '');
+  const [repeat, setRepeat] = useState<string | null>(baseRepeat(task?.repeat ?? null));
+  const [custom, setCustom] = useState(repeat != null && !REPEAT_PRESETS.includes(repeat));
+  const [assignee, setAssignee] = useState<string | null>(task ? assigneeOf(space, task) : null);
+  const me = Repo.currentUser()?.uid;
+  const rep = parseRepeat(repeat);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const suggestions = task ? [] : titleSuggestions(title, allTasks);
 
@@ -27,7 +33,11 @@ export function TaskEditor({ space, task, defaultSectionId, onClose, allTasks = 
       if (time) { const [h, m] = time.split(':').map(Number); d.setHours(h, m, 0, 0); }
       dueAt = d.getTime();
     }
-    Repo.saveTask(space.id, task?.id ?? null, title, note, sectionId, dueAt, !!(date && time));
+    // Ak sa termín ani opakovanie nezmenili, necháme pôvodný kód (pamätá si deň v mesiaci, napr. 31.).
+    const same = task != null && task.dueAt === dueAt && baseRepeat(task.repeat) === repeat;
+    Repo.saveTask(space.id, task, {
+      title, note, sectionId, dueAt, hasTime: !!(date && time), repeat: same ? task.repeat : repeat, assignee,
+    });
     onClose();
   };
 
@@ -75,8 +85,56 @@ export function TaskEditor({ space, task, defaultSectionId, onClose, allTasks = 
               <input id="t-time" type="time" className="field" value={time} disabled={!date}
                 onChange={(e) => setTime(e.target.value)} />
             </div>
-            {date && <button type="button" className="text align-end" onClick={() => { setDate(''); setTime(''); }}>Bez termínu</button>}
+            {date && <button type="button" className="text align-end" onClick={() => { setDate(''); setTime(''); setRepeat(null); setCustom(false); }}>Bez termínu</button>}
           </div>
+          {date && (
+            <div className="row wrap">
+              <div>
+                <label className="label" htmlFor="t-repeat">Opakovanie</label>
+                <select id="t-repeat" className="field" value={custom ? 'custom' : repeat ?? ''} onChange={(e) => {
+                  const v = e.target.value;
+                  setCustom(v === 'custom');
+                  setRepeat(v === 'custom' ? repeat ?? '1m' : v || null);
+                }}>
+                  <option value="">Neopakovať</option>
+                  {REPEAT_PRESETS.map((r) => <option key={r} value={r}>{repeatLabel(r)}</option>)}
+                  <option value="custom">vlastné…</option>
+                </select>
+              </div>
+              {custom && rep && (
+                <>
+                  <div>
+                    <label className="label" htmlFor="t-every">Každých</label>
+                    <input id="t-every" type="number" min={1} max={99} className="field num" value={rep.every}
+                      onChange={(e) => setRepeat(`${Math.min(99, Math.max(1, Math.round(Number(e.target.value)) || 1))}${rep.unit}`)} />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="t-unit">Jednotka</label>
+                    <select id="t-unit" className="field" value={rep.unit}
+                      onChange={(e) => setRepeat(`${rep.every}${e.target.value as RepeatUnit}`)}>
+                      <option value="d">dní</option><option value="w">týždňov</option>
+                      <option value="m">mesiacov</option><option value="y">rokov</option>
+                    </select>
+                  </div>
+                </>
+              )}
+              {repeat && <p className="hint full">Po odškrtnutí sa sama vytvorí znova s ďalším termínom.</p>}
+            </div>
+          )}
+          {space.members.length > 1 && (
+            <div>
+              <span className="label">Kto to urobí</span>
+              <div className="chips flat" role="group" aria-label="Kto to urobí">
+                <Chip selected={assignee == null} onClick={() => setAssignee(null)}>Ktokoľvek</Chip>
+                {space.members.map((id) => (
+                  <Chip key={id} selected={assignee === id} onClick={() => setAssignee(id)}>
+                    {id === me ? 'Ja' : memberName(space, id)}
+                  </Chip>
+                ))}
+              </div>
+              {assignee && <p className="hint">Termín pripomenie iba tomuto človeku.</p>}
+            </div>
+          )}
           {task?.createdByName && <p className="hint">Pridal(a): {task.createdByName}</p>}
         </form>
       </Modal>

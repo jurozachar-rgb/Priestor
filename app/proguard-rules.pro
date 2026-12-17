@@ -12,3 +12,6 @@
     public static int d(...);
     public static int i(...);
 }
+
+# Akcie widgetu vytvára Glance podľa názvu triedy
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }

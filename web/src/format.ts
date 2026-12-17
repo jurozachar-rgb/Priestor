@@ -55,6 +55,17 @@ export function relativeDays(iso: string, today = todayIso()): string {
   return -n <= 4 ? `o ${-n} dni` : `o ${-n} dní`;
 }
 
+export const addDays = (iso: string, n: number) => { const d = parseIso(iso); d.setDate(d.getDate() + n); return isoDate(d); };
+
+/** Kedy má byť činnosť znova: posledný záznam (nie budúci) + interval. Bez záznamu sa nedá určiť. */
+export function activityDue(interval: number | null, dates: string[], today = todayIso()): { last: string; due: string } | null {
+  const last = dates.filter((d) => d <= today).sort().pop();
+  return interval && last ? { last, due: addDays(last, interval) } : null;
+}
+
+/** „každý deň“, „každé 3 dni“, „každých 365 dní“ */
+export const intervalLabel = (n: number) => (n === 1 ? 'každý deň' : n <= 4 ? `každé ${n} dni` : `každých ${n} dní`);
+
 export const daysBetween = (a: string, b: string) => dayDiff(parseIso(a), parseIso(b));
 
 export const timesCount = (n: number) => (n === 1 ? '1 raz' : n >= 2 && n <= 4 ? `${n} razy` : `${n}-krát`);

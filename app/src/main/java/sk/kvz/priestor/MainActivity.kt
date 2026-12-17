@@ -50,6 +50,12 @@ class MainActivity : ComponentActivity() {
         Reminders.syncNow(this)
     }
 
+    /** Pri odchode z aplikácie: pripomienky a widgety podľa posledných zmien. */
+    override fun onStop() {
+        super.onStop()
+        Reminders.syncNow(this)
+    }
+
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         intent.data?.let { uri ->

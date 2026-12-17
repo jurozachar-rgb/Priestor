@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import {
-  daysBetween, entriesCount, isoDate, longDate, longDateWithDay, monthTitle, relativeDays, firstFreeColor, spaceColor,
+  activityDue, intervalLabel, daysBetween, entriesCount, isoDate, longDate, longDateWithDay, monthTitle, relativeDays, firstFreeColor, spaceColor,
   timesCount, todayIso, weekdayIndex, weekdayShort, weekdaysShort,
 } from '../format';
 import { navigate, useEntries } from '../hooks';
@@ -21,7 +21,7 @@ export function LogView({ ctx, selectedId }: { ctx: Ctx; selectedId: string | nu
   const [month, setMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [day, setDay] = useState<string | null>(null);
   const [editing, setEditing] = useState<LogEntry | null>(null);
-  const [dialog, setDialog] = useState<null | 'new' | 'rename' | 'color' | 'delete' | 'leave'>(null);
+  const [dialog, setDialog] = useState<null | 'new' | 'interval' | 'rename' | 'color' | 'delete' | 'leave'>(null);
 
   if (activities === null) return <div className="center-pane"><div className="spinner" aria-label="Načítavam" /></div>;
 
@@ -60,6 +60,7 @@ export function LogView({ ctx, selectedId }: { ctx: Ctx; selectedId: string | nu
         {selected && (
           <Menu items={[
             { label: 'Zdieľať / členovia', onClick: () => navigate(`/s/${selected.id}/members`) },
+            { label: 'Pripomínať pravidelne…', onClick: () => setDialog('interval') },
             { label: 'Premenovať', onClick: () => setDialog('rename') },
             { label: 'Zmeniť farbu', onClick: () => setDialog('color') },
             selected.ownerId === ctx.user.uid
@@ -96,7 +97,7 @@ export function LogView({ ctx, selectedId }: { ctx: Ctx; selectedId: string | nu
 
         <section className="summary" aria-label="Súhrn">
           {selected ? (
-            <ActivitySummary activity={selected} entries={visible} today={today} onOpen={setEditing} />
+            <ActivitySummary activity={selected} entries={visible} today={today} onOpen={setEditing} onInterval={() => setDialog('interval')} />
           ) : (
             <MonthList monthTitleText={monthTitle(month.y, month.m)}
               entries={visible.filter((e) => e.date.startsWith(monthPrefix))} byId={byId} onOpen={setEditing} />
@@ -117,6 +118,7 @@ export function LogView({ ctx, selectedId }: { ctx: Ctx; selectedId: string | nu
       {dialog === 'new' && (
         <NewActivityDialog usedColors={(activities ?? []).map((a) => a.color)} onClose={() => setDialog(null)} onCreate={(n, c) => { setDialog(null); select(Repo.createActivity(n, c)); }} />
       )}
+      {dialog === 'interval' && selected && <IntervalDialog activity={selected} onClose={() => setDialog(null)} />}
       {dialog === 'rename' && selected && (
         <TextInputDialog title="Premenovať činnosť" initial={selected.name} confirm="Uložiť" onClose={() => setDialog(null)}
           onConfirm={(v) => { Repo.renameSpace(selected.id, v); setDialog(null); }} />
@@ -166,14 +168,15 @@ function MonthGrid({ y, m, today, dots, onDay }: {
   );
 }
 
-function ActivitySummary({ activity, entries, today, onOpen }: {
-  activity: Space; entries: LogEntry[]; today: string; onOpen: (e: LogEntry) => void;
+function ActivitySummary({ activity, entries, today, onOpen, onInterval }: {
+  activity: Space; entries: LogEntry[]; today: string; onOpen: (e: LogEntry) => void; onInterval: () => void;
 }) {
   const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
   const past = sorted.filter((e) => e.date <= today);
   const last = past[past.length - 1];
   const years = new Set(sorted.map((e) => e.date.slice(0, 4)));
   const shared = activity.members.length > 1;
+  const next = activityDue(activity.interval, sorted.map((e) => e.date), today);
   return (
     <>
       <div className="summary-card">
@@ -195,6 +198,14 @@ function ActivitySummary({ activity, entries, today, onOpen }: {
             )}
           </>
         )}
+        {next && (
+          <p className={next.due <= today ? 'overdue-text' : undefined}>
+            Ďalší termín {longDate(next.due)} ({relativeDays(next.due, today)})
+          </p>
+        )}
+        <button type="button" className="text flush" onClick={onInterval}>
+          {activity.interval ? `Pripomína sa ${intervalLabel(activity.interval)}` : 'Pripomínať pravidelne…'}
+        </button>
       </div>
       <ol className="entries">
         {sorted.map((e, i) => (
@@ -331,6 +342,35 @@ function EditEntryDialog({ entry, activityName, onClose }: { entry: LogEntry; ac
           onClose={() => setConfirm(false)} onConfirm={() => { Repo.deleteEntry(entry); onClose(); }} />
       )}
     </>
+  );
+}
+
+const INTERVALS: [number, string][] = [[7, 'Týždeň'], [14, '2 týždne'], [30, 'Mesiac'], [91, '3 mesiace'], [182, 'Pol roka'], [365, 'Rok']];
+
+function IntervalDialog({ activity, onClose }: { activity: Space; onClose: () => void }) {
+  const [days, setDays] = useState(activity.interval ? String(activity.interval) : '');
+  const n = Number(days);
+  const ok = Number.isInteger(n) && n >= 1 && n <= 3650;
+  return (
+    <Modal title={`Pripomínať: ${activity.name}`} onClose={onClose} actions={<>
+      {activity.interval && (
+        <button type="button" className="text danger push-left" onClick={() => { Repo.setInterval(activity.id, null); onClose(); }}>Nepripomínať</button>
+      )}
+      <button type="button" className="text" onClick={onClose}>Zrušiť</button>
+      <button type="submit" form="interval-form" className="primary" disabled={!ok}>Uložiť</button>
+    </>}>
+      <form id="interval-form" className="stack" onSubmit={(e) => { e.preventDefault(); if (ok) { Repo.setInterval(activity.id, n); onClose(); } }}>
+        <p>Keď od posledného záznamu ubehne zvolený čas, činnosť sa ukáže na obrazovke Dnes a Android aplikácia pošle upozornenie.</p>
+        <div className="chips flat">
+          {INTERVALS.map(([d, label]) => <Chip key={d} selected={n === d} onClick={() => setDays(String(d))}>{label}</Chip>)}
+        </div>
+        <div>
+          <label className="label" htmlFor="i-days">Počet dní od posledného záznamu</label>
+          <input id="i-days" type="number" min={1} max={3650} className="field num" value={days} onChange={(e) => setDays(e.target.value)} />
+        </div>
+        {activity.members.length > 1 && <p className="hint">Platí pre všetkých členov tejto činnosti.</p>}
+      </form>
+    </Modal>
   );
 }
 

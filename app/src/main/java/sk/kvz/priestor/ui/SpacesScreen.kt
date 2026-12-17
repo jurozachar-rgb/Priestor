@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,6 +63,7 @@ fun SpacesScreen(
     onSettings: () -> Unit,
     onLog: () -> Unit,
     onChecklists: () -> Unit,
+    onToday: () -> Unit,
 ) {
     val flow = remember { Repo.spacesFlow() }
     val spaces by flow.collectAsStateWithLifecycle(initialValue = null)
@@ -104,6 +106,9 @@ fun SpacesScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item(key = "today") {
+                    ModuleCard(Icons.Rounded.Today, "Dnes", "Po termíne, dnes a najbližší týždeň", onToday)
+                }
                 item(key = "log") {
                     ModuleCard(Icons.Rounded.CalendarMonth, "Kalendár činností", "Kedy ste kosili, polievali, menili olej…", onLog)
                 }

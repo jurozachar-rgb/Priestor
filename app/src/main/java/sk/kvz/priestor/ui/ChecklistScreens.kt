@@ -211,7 +211,7 @@ private fun ChecklistCard(list: Space, onClick: () -> Unit) {
 /** Jeden checklist. Zaškrtnuté položky zostávajú na svojom mieste, kým ich používateľ naraz nevyčistí. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChecklistScreen(spaceId: String, onBack: () -> Unit, onMembers: () -> Unit, onGone: () -> Unit) {
+fun ChecklistScreen(spaceId: String, onBack: () -> Unit, onMembers: () -> Unit, onOpenCopy: (String) -> Unit, onGone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val spaceFlow = remember(spaceId) { Repo.spaceFlow(spaceId) }
     val tasksFlow = remember(spaceId) { Repo.tasksFlow(spaceId) }
@@ -270,6 +270,7 @@ fun ChecklistScreen(spaceId: String, onBack: () -> Unit, onMembers: () -> Unit, 
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Ďalšie") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Vytvoriť kópiu") }, onClick = { menu = false; dialog = "copy" })
                             DropdownMenuItem(text = { Text("Premenovať") }, onClick = { menu = false; dialog = "rename" })
                             DropdownMenuItem(text = { Text("Zmeniť farbu") }, onClick = { menu = false; dialog = "color" })
                             if (space?.ownerId == Repo.user?.uid) {
@@ -407,6 +408,10 @@ fun ChecklistScreen(spaceId: String, onBack: () -> Unit, onMembers: () -> Unit, 
 
     val s = space ?: return
     when (dialog) {
+        "copy" -> TextInputDialog("Názov kópie", "${s.name.take(91)} – kópia", "Vytvoriť", onDismiss = { dialog = null }) {
+            dialog = null
+            onOpenCopy(Repo.copyChecklist(it, (s.color + 1).mod(spaceColors.size), saved))
+        }
         "rename" -> TextInputDialog("Premenovať checklist", s.name, "Uložiť", onDismiss = { dialog = null }) {
             Repo.renameSpace(s.id, it); dialog = null
         }

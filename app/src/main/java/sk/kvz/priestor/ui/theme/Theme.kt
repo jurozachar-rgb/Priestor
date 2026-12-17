@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 // Dočasná paleta – prispôsobíme podľa vzoru dizajnu.
-private val Light = lightColorScheme(
+internal val LightColors = lightColorScheme(
     primary = Color(0xFF2F6B4F),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFCDE8D6),
@@ -23,7 +23,7 @@ private val Light = lightColorScheme(
     error = Color(0xFFB3261E),
 )
 
-private val Dark = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Color(0xFF9DD3B4),
     onPrimary = Color(0xFF00391F),
     primaryContainer = Color(0xFF1A5136),
@@ -38,7 +38,7 @@ private val Dark = darkColorScheme(
 @Composable
 fun PriestorTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
         content = content,
     )
 }

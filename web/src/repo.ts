@@ -14,6 +14,7 @@ import {
   getDocs, getFirestore, onSnapshot, query, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { firebaseConfig } from './config';
+import { nextDue, occurrenceId, withAnchor } from './repeat';
 import { INVITE_LEN, KIND_CHECKLIST, KIND_LOG, type LogEntry, type Section, type Space, type TaskItem, type User } from './model';
 
 const app = initializeApp(
@@ -78,6 +79,7 @@ function toSpace(d: DocumentSnapshot): Space | null {
       .map((s: { id: string; name?: unknown }) => ({ id: s.id, name: typeof s.name === 'string' ? s.name : '' })),
     color: typeof x.color === 'number' ? x.color : 0,
     kind: typeof x.kind === 'string' ? x.kind : null,
+    interval: typeof x.interval === 'number' ? x.interval : null,
   };
 }
 
@@ -99,6 +101,8 @@ function toTask(d: DocumentSnapshot, spaceId: string): TaskItem | null {
     // pred potvrdením serverom je createdAt null – nové úlohy dáme hore
     createdAt: millis(x.createdAt) ?? Date.now(),
     order: typeof x.order === 'number' ? x.order : null,
+    repeat: typeof x.repeat === 'string' ? x.repeat : null,
+    assignee: typeof x.assignee === 'string' ? x.assignee : null,
   };
 }
 
@@ -158,6 +162,11 @@ export function renameSpace(spaceId: string, name: string) {
 
 export function setColor(spaceId: string, color: number) {
   updateDoc(doc(spaces, spaceId), { color }).catch(fail('setColor'));
+}
+
+/** Činnosť: po koľkých dňoch od posledného záznamu pripomenúť. null = nepripomínať. */
+export function setInterval(spaceId: string, days: number | null) {
+  updateDoc(doc(spaces, spaceId), { interval: days ?? deleteField() }).catch(fail('setInterval'));
 }
 
 export function updateSections(spaceId: string, sections: Section[]) {
@@ -272,10 +281,26 @@ export function subscribeTasks(spaceId: string, cb: (t: TaskItem[]) => void): ()
   );
 }
 
+/** Iba nesplnené úlohy – pre obrazovku Dnes. */
+export function subscribeOpenTasks(spaceId: string, cb: (t: TaskItem[]) => void): () => void {
+  return onSnapshot(
+    query(collection(spaces, spaceId, 'tasks'), where('done', '==', false)),
+    (snap) => cb(snap.docs.map((d) => toTask(d, spaceId)).filter((t): t is TaskItem => t != null)),
+    (e) => { console.warn('openTasks', e); cb([]); },
+  );
+}
+
+export interface TaskInput {
+  title: string; note: string; sectionId: string | null; dueAt: number | null; hasTime: boolean;
+  repeat: string | null; assignee: string | null;
+}
+
 export function saveTask(
-  spaceId: string, taskId: string | null, title: string, note: string,
-  sectionId: string | null, dueAt: number | null, hasTime: boolean,
+  spaceId: string, existing: TaskItem | null,
+  { title, note, sectionId, dueAt, hasTime, repeat, assignee }: TaskInput,
 ) {
+  // opakovať sa dá iba úloha s termínom
+  const rep = repeat && dueAt != null ? withAnchor(repeat, dueAt) : null;
   const col = collection(spaces, spaceId, 'tasks');
   const data: Record<string, unknown> = {
     title: title.trim(),
@@ -284,14 +309,17 @@ export function saveTask(
     dueAt: dueAt != null ? Timestamp.fromMillis(dueAt) : null,
     hasTime: dueAt != null && hasTime,
   };
-  if (taskId == null) {
+  // Nové polia posielame, iba keď treba – bežné úlohy tak vyzerajú rovnako ako doteraz.
+  if (rep !== (existing?.repeat ?? null)) data.repeat = rep;
+  if (assignee !== (existing?.assignee ?? null)) data.assignee = assignee;
+  if (existing == null) {
     Object.assign(data, {
       done: false, doneAt: null, doneByName: null,
       createdBy: uid(), createdByName: myName(), createdAt: serverTimestamp(),
     });
     setDoc(doc(col), data).catch(fail('addTask'));
   } else {
-    updateDoc(doc(col, taskId), data).catch(fail('updateTask'));
+    updateDoc(doc(col, existing.id), data).catch(fail('updateTask'));
   }
 }
 
@@ -301,6 +329,34 @@ export function setDone(task: TaskItem, done: boolean) {
     doneAt: done ? serverTimestamp() : null,
     doneByName: done ? myName() : null,
   }).catch(fail('setDone'));
+}
+
+/**
+ * Odškrtne úlohu. Opakovanej zároveň vytvorí ďalší výskyt. Vráti funkciu, ktorá to celé vezme späť.
+ * Ide o dva samostatné zápisy: ak ďalší výskyt už vytvoril niekto iný, server odmietne iba ten druhý.
+ */
+export function completeTask(task: TaskItem): () => void {
+  const col = collection(spaces, task.spaceId, 'tasks');
+  const due = task.repeat && task.dueAt != null ? nextDue(task.dueAt, task.repeat) : null;
+  if (due == null || !task.repeat || task.dueAt == null) {
+    setDone(task, true);
+    return () => setDone(task, false);
+  }
+  const ref = doc(col, task.id);
+  const nextRef = doc(col, occurrenceId(task.id, due));
+  updateDoc(ref, { done: true, doneAt: serverTimestamp(), doneByName: myName(), repeat: null }).catch(fail('completeTask'));
+  const next: Record<string, unknown> = {
+    title: task.title, note: task.note, sectionId: task.sectionId, dueAt: Timestamp.fromMillis(due), hasTime: task.hasTime,
+    done: false, doneAt: null, doneByName: null, repeat: withAnchor(task.repeat, task.dueAt),
+    createdBy: uid(), createdByName: myName(), createdAt: serverTimestamp(),
+  };
+  if (task.assignee) next.assignee = task.assignee;
+  if (task.order != null) next.order = task.order;
+  setDoc(nextRef, next).catch(fail('ďalší výskyt'));
+  return () => {
+    updateDoc(ref, { done: false, doneAt: null, doneByName: null, repeat: task.repeat }).catch(fail('undoComplete'));
+    deleteDoc(nextRef).catch(fail('undoComplete'));
+  };
 }
 
 /** Uloží ručné poradie úloh – orderedIds zhora nadol. Zapisuje iba tie, ktorým sa poradie zmenilo. */
@@ -318,6 +374,17 @@ export function deleteTask(task: TaskItem) {
 }
 
 // ---------- Checklisty ----------
+
+/** Vytvorí vlastnú kópiu checklistu: rovnaké položky a poradie, nič zaškrtnuté, zatiaľ bez členov. */
+export function copyChecklist(name: string, color: number, items: TaskItem[]): string {
+  const id = createChecklist(name, color);
+  for (let i = 0; i < items.length; i += 200) {
+    const b = writeBatch(db);
+    items.slice(i, i + 200).forEach((t, j) => b.set(doc(collection(spaces, id, 'tasks')), checklistItem(t.title, i + j)));
+    b.commit().catch(fail('copyChecklist'));
+  }
+  return id;
+}
 
 /** Pridá položku na koniec checklistu. */
 export function addChecklistItem(spaceId: string, title: string, order: number) {
@@ -362,10 +429,13 @@ export function subscribeEntries(spaceId: string, cb: (e: LogEntry[]) => void): 
   );
 }
 
-export function addEntry(spaceId: string, date: string, note: string) {
-  setDoc(doc(collection(spaces, spaceId, 'entries')), {
+/** Zapíše činnosť a vráti funkciu, ktorá zápis zruší. */
+export function addEntry(spaceId: string, date: string, note: string): () => void {
+  const ref = doc(collection(spaces, spaceId, 'entries'));
+  setDoc(ref, {
     date, note: note.trim(), createdBy: uid(), createdByName: myName(), createdAt: serverTimestamp(),
   }).catch(fail('addEntry'));
+  return () => { deleteDoc(ref).catch(fail('undoEntry')); };
 }
 
 export function updateEntry(entry: LogEntry, date: string, note: string) {

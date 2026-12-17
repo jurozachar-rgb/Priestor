@@ -6,6 +6,7 @@ import * as Repo from './repo';
 import { Icon, IconButton, Tile, Toast, type ToastData } from './ui';
 import { ArchiveView } from './views/ArchiveView';
 import { ChecklistView, ChecklistsView } from './views/ChecklistView';
+import { TodayView } from './views/TodayView';
 import { HomeView } from './views/HomeView';
 import { LogView } from './views/LogView';
 import { MembersView } from './views/MembersView';
@@ -126,6 +127,7 @@ function Route({ path, ctx }: { path: string; ctx: Ctx }) {
     if (list === null || !isChecklist(list)) return <Missing />;
     return <ChecklistView key={list.id} space={list} ctx={ctx} />;
   }
+  if (seg[0] === 'today') return <TodayView ctx={ctx} />;
   if (seg[0] === 'log') return <LogView ctx={ctx} selectedId={seg[1] ?? null} />;
   if (seg[0] === 'open' && seg[1]) return <OpenAfterJoin ctx={ctx} id={seg[1]} />;
   if (seg[0] === 'settings') return <SettingsView user={ctx.user} />;
@@ -168,6 +170,13 @@ function Sidebar({ path, areas, onNew, onJoin, user }: {
         <span className="brand-mark" aria-hidden><Icon name="check" size={20} /></span>
         Priestor
       </button>
+
+      <div className="side-group">
+        <button type="button" className={`side-item${at('/today') ? ' on' : ''}`} onClick={() => navigate('/today')}>
+          <span className="side-icon"><Icon name="today" /></span>
+          <span className="side-name">Dnes</span>
+        </button>
+      </div>
 
       <div className="side-group">
         <div className="side-head">

@@ -44,7 +44,7 @@ body {
   font: 400 16px/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
 }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--primary); }
 h1, h2, h3, p { margin: 0; }
 :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
@@ -216,11 +216,22 @@ textarea.field { resize: vertical; }
 .task-body:disabled { opacity: 1; cursor: default; }
 .task-title { font-size: 16px; overflow-wrap: anywhere; }
 .task-meta { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.task-meta.wrap { white-space: normal; }
 .task-meta.overdue { color: var(--danger); font-weight: 600; }
 .task[draggable='true'] .drag-handle { cursor: grab; }
 .drag-handle { display: inline-flex; color: var(--muted); padding: 8px 6px; flex: none; opacity: .55; }
 .task:hover .drag-handle { opacity: 1; }
 .task.dragging { opacity: .45; background: var(--surface-2); }
+
+/* ---------- Dnes ---------- */
+.group-title.late, .overdue-text { color: var(--danger); }
+.overdue-text { font-weight: 600; }
+.task .tile, .task > .dot { margin-left: 6px; }
+.task .act-mark { display: inline-grid; place-items: center; width: 38px; flex: none; }
+.field.num { width: 110px; }
+select.field { appearance: auto; }
+.row.wrap > .full { flex-basis: 100%; }
+.text.flush { align-self: flex-start; margin-left: -12px; min-height: 32px; }
 
 /* ---------- Checklisty ---------- */
 .shell.narrow .quick-add.inline { flex-wrap: nowrap; }

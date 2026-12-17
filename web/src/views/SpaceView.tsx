@@ -3,7 +3,8 @@ import type { Ctx } from '../App';
 import { EditSectionsDialog } from '../dialogs';
 import { formatDue, isOverdue } from '../format';
 import { navigate, useTasks } from '../hooks';
-import { type Space, type TaskItem, taskOrder, titleSuggestions } from '../model';
+import { type Space, type TaskItem, assigneeOf, memberName, taskOrder, titleSuggestions } from '../model';
+import { repeatLabel } from '../repeat';
 import * as Repo from '../repo';
 import { Chip, ColorPicker, ConfirmDialog, Icon, IconButton, Menu, Modal, Suggestions, TextInputDialog, Tile } from '../ui';
 import { TaskEditor } from './TaskEditor';
@@ -27,14 +28,14 @@ export function SpaceView({ space, ctx }: { space: Space; ctx: Ctx }) {
   const shown = active === ALL ? open : open.filter((t) => t.sectionId === active);
 
   const complete = (t: TaskItem) => {
-    Repo.setDone(t, true);
-    ctx.toast({ text: `Hotovo: ${t.title}`, action: { label: 'Späť', run: () => Repo.setDone(t, false) } });
+    const undo = Repo.completeTask(t);
+    ctx.toast({ text: `Hotovo: ${t.title}`, action: { label: 'Späť', run: undo } });
   };
 
   const addQuick = (title = quick, fromSectionId: string | null = null) => {
     if (!title.trim()) return;
     const section = active !== ALL ? active : fromSectionId && validIds.has(fromSectionId) ? fromSectionId : null;
-    Repo.saveTask(space.id, null, title, '', section, null, false);
+    Repo.saveTask(space.id, null, { title, note: '', sectionId: section, dueAt: null, hasTime: false, repeat: null, assignee: null });
     setQuick('');
   };
   const suggestions = titleSuggestions(quick, tasks ?? []);
@@ -45,7 +46,7 @@ export function SpaceView({ space, ctx }: { space: Space; ctx: Ctx }) {
     return (
       <ul className="tasks">
         {sorted.map((t) => (
-          <TaskRow key={t.id} task={t} onCheck={() => complete(t)} onOpen={() => setEditing(t)}
+          <TaskRow key={t.id} task={t} assigneeName={assigneeLabel(space, t, ctx.user.uid)} onCheck={() => complete(t)} onOpen={() => setEditing(t)}
             dragging={drag?.id === t.id}
             dnd={{
               draggable: true,
@@ -181,12 +182,20 @@ export function ColorDialog({ space, onClose }: { space: Space; onClose: () => v
   );
 }
 
-export function TaskRow({ task, sectionName, onCheck, onOpen, meta, trailing, dnd, dragging }: {
-  task: TaskItem; sectionName?: string | null; onCheck: () => void; onOpen?: () => void;
+/** „pre Jana“ nevieme skloňovať, preto „pre: Jana“; ak úloha patrí mne, „pre vás“. */
+export function assigneeLabel(space: Space, t: TaskItem, me: string): string | null {
+  const a = assigneeOf(space, t);
+  return a ? (a === me ? 'pre vás' : `pre: ${memberName(space, a)}`) : null;
+}
+
+export function TaskRow({ task, sectionName, assigneeName, onCheck, onOpen, meta, trailing, dnd, dragging }: {
+  task: TaskItem; sectionName?: string | null; assigneeName?: string | null; onCheck: () => void; onOpen?: () => void;
   meta?: string; trailing?: ReactNode; dnd?: HTMLAttributes<HTMLLIElement> & { draggable?: boolean }; dragging?: boolean;
 }) {
   const parts = meta != null ? [meta] : [
     task.dueAt != null ? formatDue(task.dueAt, task.hasTime) : null,
+    !task.done ? repeatLabel(task.repeat) : null,
+    assigneeName ?? null,
     sectionName ?? null,
     task.note.trim() ? task.note.split('\n')[0] : null,
   ].filter(Boolean);

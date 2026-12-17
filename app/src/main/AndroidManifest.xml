@@ -42,6 +42,29 @@
             android:name=".reminders.ReminderReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".sync.IdleCheckReceiver"
+            android:exported="false" />
+
+        <!-- Widget na plochu -->
+        <receiver
+            android:name=".widget.PriestorWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Systémové udalosti prídu aj do neverejného receivera; iné aplikácie ho tak nemôžu spúšťať. -->
         <receiver
             android:name=".reminders.BootReceiver"

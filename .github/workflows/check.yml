@@ -23,6 +23,11 @@ jobs:
       - name: Kontrola typov a zostavenie
         working-directory: web
         run: npm run build
+      - name: Testy opakovania úloh
+        working-directory: web
+        run: npm test
+        env:
+          TZ: Europe/Bratislava
       - name: Známe zraniteľnosti v knižniciach, ktoré idú do prehliadača
         working-directory: web
         run: npm audit --omit=dev --audit-level=high
@@ -38,5 +43,5 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Android SDK licencie
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - name: Zostaviť ostrú verziu (testovací podpis)
-        run: ./gradlew --no-daemon assembleRelease
+      - name: Testy a zostavenie ostrej verzie (testovací podpis)
+        run: ./gradlew --no-daemon testReleaseUnitTest assembleRelease

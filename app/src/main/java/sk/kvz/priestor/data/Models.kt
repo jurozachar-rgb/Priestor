@@ -17,11 +17,14 @@ data class Space(
     val color: Int,
     /** „log“ = činnosť v kalendári činností (Kosenie…), „checklist“ = checklist, null = bežná oblasť s úlohami. */
     val kind: String? = null,
+    /** Činnosť: pripomenúť, keď od posledného záznamu ubehne toľkoto dní. null = nepripomínať. */
+    val interval: Int? = null,
 ) {
     val isLog: Boolean get() = kind == KIND_LOG
     val isChecklist: Boolean get() = kind == KIND_CHECKLIST
     /** Bežná oblasť s úlohami. */
     val isArea: Boolean get() = kind == null
+    fun memberName(id: String): String = memberNames[id] ?: "Neznámy"
     fun sectionName(sectionId: String?): String? = sections.firstOrNull { it.id == sectionId }?.name
 }
 
@@ -41,7 +44,15 @@ data class TaskItem(
     val createdAt: Long,
     /** Ručné poradie (ťahanie prstom). null = úloha ešte nebola presúvaná. */
     val order: Double? = null,
+    /** Opakovanie, napr. „1w“ (pozri Repeat.kt). null = neopakuje sa. */
+    val repeat: String? = null,
+    /** ID člena, ktorému úloha patrí. null = komukoľvek. */
+    val assignee: String? = null,
+    val createdBy: String? = null,
 )
+
+/** Komu úloha patrí. Kto už nie je členom, neráta sa – úloha je zase pre všetkých. */
+fun Space.assigneeOf(task: TaskItem): String? = task.assignee?.takeIf { it in members }
 
 // Údaje oblasti píšu aj iní členovia – nesprávny typ ani zdvojené ID nesmú zhodiť aplikáciu.
 internal fun DocumentSnapshot.toSpace(): Space? {
@@ -60,7 +71,8 @@ internal fun DocumentSnapshot.toSpace(): Space? {
             .mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap(),
         sections = sections,
         color = (getLong("color") ?: 0L).toInt(),
-        kind = getString("kind"),
+        kind = get("kind") as? String,
+        interval = (get("interval") as? Number)?.toInt()?.takeIf { it in 1..3650 },
     )
 }
 
@@ -103,6 +115,9 @@ internal fun DocumentSnapshot.toTask(spaceId: String): TaskItem? {
         createdByName = getString("createdByName"),
         createdAt = getTimestamp("createdAt")?.toMillis() ?: Long.MAX_VALUE, // ešte nepotvrdená = najnovšia
         order = (get("order") as? Number)?.toDouble(),
+        repeat = get("repeat") as? String,
+        assignee = get("assignee") as? String,
+        createdBy = get("createdBy") as? String,
     )
 }
 

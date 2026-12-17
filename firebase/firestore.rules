@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Pravidlá pre databázu Priestor – verzia 4 (checklisty, zneplatnenie pozvánok pri odobratí člena).
+// Pravidlá pre databázu Priestor – verzia 5 (opakované úlohy, priradenie osoby, interval činnosti).
 // Princípy:
 //  - oblasť (space) aj jej úlohy vidí a mení iba člen tej oblasti,
 //  - každý zápis má presne určené polia, typy a maximálne dĺžky,
@@ -41,9 +41,11 @@ service cloud.firestore {
       function namesDiff() { return request.resource.data.memberNames.diff(resource.data.memberNames); }
 
       function validSpace(d) {
-        return d.keys().hasOnly(['name', 'ownerId', 'members', 'memberNames', 'sections', 'color', 'createdAt', 'lastJoinCode', 'kind', 'invitesValidFrom'])
+        return d.keys().hasOnly(['name', 'ownerId', 'members', 'memberNames', 'sections', 'color', 'createdAt', 'lastJoinCode', 'kind', 'invitesValidFrom', 'interval'])
           && (!('kind' in d) || d.kind in ['log', 'checklist'])
           && text(d.name, 100)
+          // činnosť: pripomenúť, keď od posledného záznamu ubehne toľkoto dní
+          && (!('interval' in d) || (d.interval is int && d.interval >= 1 && d.interval <= 3650))
           && d.ownerId is string
           && d.members is list && d.members.size() >= 1 && d.members.size() <= 50
           && d.memberNames is map && d.memberNames.keys().hasOnly(d.members)
@@ -71,13 +73,13 @@ service cloud.firestore {
         && request.resource.data.ownerId == resource.data.ownerId
         && myNameOk()
         && (
-          // člen: názov, sekcie, farba, vlastné meno
+          // člen: názov, sekcie, farba, interval činnosti, vlastné meno
           (isMember()
-            && changed().hasOnly(['name', 'sections', 'color', 'memberNames'])
+            && changed().hasOnly(['name', 'sections', 'color', 'memberNames', 'interval'])
             && namesDiff().affectedKeys().hasOnly([me()]))
           // vlastník: navyše môže odoberať iných členov (seba nie) a zneplatniť doterajšie pozvánky
           || (isOwner()
-            && changed().hasOnly(['name', 'sections', 'color', 'members', 'memberNames', 'invitesValidFrom'])
+            && changed().hasOnly(['name', 'sections', 'color', 'members', 'memberNames', 'invitesValidFrom', 'interval'])
             && (!('invitesValidFrom' in changed()) || request.resource.data.invitesValidFrom == request.time)
             && me() in request.resource.data.members
             && resource.data.members.hasAll(request.resource.data.members)
@@ -105,7 +107,7 @@ service cloud.firestore {
 
         function validTask(d) {
           return d.keys().hasOnly(['title', 'note', 'sectionId', 'dueAt', 'hasTime', 'done', 'doneAt',
-                                   'doneByName', 'createdBy', 'createdByName', 'createdAt', 'order'])
+                                   'doneByName', 'createdBy', 'createdByName', 'createdAt', 'order', 'repeat', 'assignee'])
             && text(d.title, 500)
             && str(d.note, 5000)
             && optStr(d.sectionId, 64)
@@ -116,7 +118,10 @@ service cloud.firestore {
             && optStr(d.doneByName, 100)
             && d.createdBy is string
             && str(d.createdByName, 100)
-            && (!('order' in d) || d.order is number);  // ručné poradie (ťahanie prstom)
+            && (!('order' in d) || d.order is number)  // ručné poradie (ťahanie prstom)
+            // opakovanie: počet + jednotka (d/w/m/y), prípadne pôvodný deň v mesiaci, napr. 2w, 1m, 1m@31
+            && (d.get('repeat', null) == null || (d.repeat is string && d.repeat.matches('^[1-9][0-9]?[dwmy](@(29|30|31))?$')))
+            && optStr(d.get('assignee', null), 128);  // komu úloha patrí (ID člena)
         }
 
         allow read, delete: if spaceMember();

@@ -33,6 +33,7 @@
 - Lokálna kópia v telefóne je v súkromnom priestore aplikácie a pri odhlásení či zmazaní účtu sa vymaže.
 - Zálohovanie dát aplikácie do cloudu a prenos na iné zariadenie sú vypnuté.
 - Notifikácie na zamknutej obrazovke nezobrazujú názov úlohy.
+- Widget ukazuje názvy úloh na ploche telefónu – pridáva ho iba používateľ a po odhlásení sa vyprázdni.
 
 ## Zostavenie aplikácie
 - Zverejňovaná verzia je ostrá (release): nie je ladiaca, kód je zmenšený a zatemnený (R8), ladiace logy sú odstránené.
@@ -43,16 +44,17 @@
   Ochranu dát zabezpečujú pravidlá databázy.
 
 ## Vlastný podpisový kľúč
-1. Na svojom počítači (treba Javu) vytvoriť kľúč, heslo si zvoliť vlastné a zálohovať spolu so súborom:
-   `keytool -genkeypair -keystore priestor.jks -alias priestor -keyalg RSA -keysize 4096 -validity 10000`
-2. Súbor zakódovať do base64: Windows PowerShell
-   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\priestor.jks")) | Set-Clipboard`,
-   Linux `base64 -w0 priestor.jks`.
-3. GitHub → Settings → Secrets and variables → Actions: `SIGNING_KEYSTORE` (base64) a `SIGNING_PASSWORD` (heslo).
-4. Odtlačky vypíše `keytool -list -v -keystore priestor.jks`. SHA-1 pridať vo Firebase (Project settings → Android
-   aplikácia), SHA-256 doplniť do `docs/.well-known/assetlinks.json` – inak nepôjde prihlásenie a odkazy s pozvánkou.
-5. Spustiť workflow Build. V telefónoch treba starú aplikáciu raz odinštalovať a nainštalovať novú
+Na Windows stačí stiahnuť a spustiť `tools/podpisovy-kluc.ps1`:
+`powershell -ExecutionPolicy Bypass -File .\podpisovy-kluc.ps1`
+
+Skript vytvorí kľúč iba na vašom počítači (Dokumenty → Priestor-kluc) a krok za krokom otvorí Firebase a GitHub
+a pripraví do schránky, čo treba vložiť. Sám nič neposiela. Poradie krokov je dôležité:
+1. Heslo uložiť do správcu hesiel.
+2. SHA-1 pridať vo Firebase (Project settings → Android aplikácia) – inak sa v novej verzii nedá prihlásiť.
+3. GitHub → Settings → Secrets and variables → Actions: `SIGNING_KEYSTORE` (súbor v base64) a `SIGNING_PASSWORD`.
+4. Spustiť workflow Build. V telefónoch treba starú aplikáciu raz odinštalovať a nainštalovať novú
    (dáta sú v cloude, po prihlásení sa vrátia).
+5. SHA-256 doplniť do `docs/.well-known/assetlinks.json` – inak odkazy s pozvánkou neotvoria aplikáciu.
 6. Potom z Firebase aj z `assetlinks.json` odstrániť odtlačky testovacieho kľúča.
 
 Súbor `.jks` ani heslo nikdy nedávať do repozitára ani do chatu.

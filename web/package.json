@@ -1,11 +1,12 @@
 {
   "name": "priestor-web",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "node --test test/repeat.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

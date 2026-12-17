@@ -64,7 +64,10 @@ import kotlinx.coroutines.launch
 import sk.kvz.priestor.data.Repo
 import sk.kvz.priestor.data.Space
 import sk.kvz.priestor.data.TaskItem
+import sk.kvz.priestor.data.assigneeOf
+import sk.kvz.priestor.data.repeatLabel
 import sk.kvz.priestor.reminders.Reminders
+import sk.kvz.priestor.sync.NewTaskAlerts
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -120,13 +123,17 @@ fun SpaceScreen(
     var dialog by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
+    // Upozornenia na nové úlohy od ostatných: čo používateľ práve vidí, na to už neupozorňujeme.
+    var alerts by remember { mutableStateOf(NewTaskAlerts.isOn(context, spaceId)) }
+    LaunchedEffect(tasks) { if (tasks.isNotEmpty()) NewTaskAlerts.markSeen(context, spaceId, tasks) }
+
     fun complete(task: TaskItem) {
-        Repo.setDone(task, true)
+        val undo = Repo.completeTask(task)
         Reminders.syncNow(context)
         scope.launch {
             val r = snackbar.showSnackbar("Hotovo: ${task.title}", actionLabel = "Späť", withDismissAction = true)
             if (r == SnackbarResult.ActionPerformed) {
-                Repo.setDone(task, false)
+                undo()
                 Reminders.syncNow(context)
             }
         }
@@ -143,6 +150,26 @@ fun SpaceScreen(
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Ďalšie") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if ((space?.members?.size ?: 1) > 1) {
+                                DropdownMenuItem(
+                                    text = { Text("Upozorniť na nové úlohy") },
+                                    trailingIcon = { Checkbox(checked = alerts, onCheckedChange = null) },
+                                    onClick = {
+                                        menu = false
+                                        alerts = !alerts
+                                        NewTaskAlerts.setOn(context, spaceId, alerts, tasks)
+                                        scope.launch {
+                                            snackbar.showSnackbar(
+                                                when {
+                                                    !alerts -> "Na nové úlohy už neupozorníme."
+                                                    !Reminders.canNotify(context) -> "Zapnuté, ale notifikácie má aplikácia v telefóne zakázané."
+                                                    else -> "Keď niekto pridá úlohu, upozorníme vás (zvyčajne do 15 minút)."
+                                                }
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                             DropdownMenuItem(text = { Text("Upraviť sekcie") }, onClick = { menu = false; dialog = "sections" })
                             DropdownMenuItem(text = { Text("Premenovať") }, onClick = { menu = false; dialog = "rename" })
                             DropdownMenuItem(text = { Text("Zmeniť farbu") }, onClick = { menu = false; dialog = "color" })
@@ -262,6 +289,7 @@ fun SpaceScreen(
                                 Surface(shadowElevation = elevation, color = MaterialTheme.colorScheme.background) {
                                     TaskRow(
                                         row.task, null,
+                                        assignee = space.assigneeLabel(row.task),
                                         onCheck = { complete(row.task) },
                                         onClick = { editing = row.task },
                                         // podržať prst na úlohe a potiahnuť, alebo chytiť za úchyt vpravo
@@ -360,6 +388,7 @@ internal fun TaskRow(
     onClick: () -> Unit,
     trailing: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    assignee: String? = null,
 ) {
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
@@ -370,6 +399,8 @@ internal fun TaskRow(
             Text(task.title, style = MaterialTheme.typography.bodyLarge)
             val meta = buildList {
                 task.dueAt?.let { add(formatDue(it, task.hasTime)) }
+                if (!task.done) repeatLabel(task.repeat)?.let { add(it) }
+                assignee?.let { add(it) }
                 sectionName?.let { add(it) }
                 if (task.note.isNotBlank()) add(task.note.lines().first())
             }
@@ -387,5 +418,6 @@ internal fun TaskRow(
     }
 }
 
-@Suppress("unused")
-private fun Space.isOwner() = ownerId == Repo.uid
+/** „pre: Jana“, alebo „pre vás“, ak úloha patrí mne. */
+internal fun Space.assigneeLabel(task: TaskItem): String? =
+    assigneeOf(task)?.let { if (it == Repo.uid) "pre vás" else "pre: ${memberName(it)}" }

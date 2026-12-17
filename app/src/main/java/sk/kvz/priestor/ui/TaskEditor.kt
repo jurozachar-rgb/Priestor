@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -54,6 +56,9 @@ import kotlinx.coroutines.delay
 import sk.kvz.priestor.data.Repo
 import sk.kvz.priestor.data.Space
 import sk.kvz.priestor.data.TaskItem
+import sk.kvz.priestor.data.assigneeOf
+import sk.kvz.priestor.data.baseRepeat
+import sk.kvz.priestor.data.repeatLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -110,6 +115,9 @@ fun TaskEditor(
     var sectionId by remember { mutableStateOf(task?.sectionId ?: defaultSectionId) }
     var date by remember { mutableStateOf<LocalDate?>(initialDue?.toLocalDate()) }
     var time by remember { mutableStateOf<LocalTime?>(if (task?.hasTime == true) initialDue?.toLocalTime() else null) }
+    var repeat by remember { mutableStateOf(baseRepeat(task?.repeat)) }
+    var assignee by remember { mutableStateOf(task?.let { space.assigneeOf(it) }) }
+    var pickRepeat by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -126,14 +134,21 @@ fun TaskEditor(
     fun save() {
         if (title.isBlank()) return
         val dueAt = date?.let { d -> d.atTime(time ?: LocalTime.MIDNIGHT).atZone(zone).toInstant().toEpochMilli() }
-        Repo.saveTask(space.id, task?.id, title, note, sectionId, dueAt, time != null)
+        // Ak sa termín ani opakovanie nezmenili, necháme pôvodný kód (pamätá si deň v mesiaci, napr. 31.).
+        val same = task != null && task.dueAt == dueAt && baseRepeat(task.repeat) == repeat
+        Repo.saveTask(
+            space.id, task, title, note, sectionId, dueAt, time != null,
+            repeat = if (same) task?.repeat else repeat,
+            assignee = assignee,
+        )
         onSaved()
         onDismiss()
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding(),
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(if (task == null) "Nová úloha" else "Upraviť úlohu", style = MaterialTheme.typography.titleLarge)
@@ -211,7 +226,32 @@ fun TaskEditor(
                         label = { Text(time?.let { "%d:%02d".format(it.hour, it.minute) } ?: "Čas") },
                         leadingIcon = { Icon(Icons.Rounded.Schedule, null) },
                     )
-                    TextButton(onClick = { date = null; time = null }) { Text("Bez termínu") }
+                    TextButton(onClick = { date = null; time = null; repeat = null }) { Text("Bez termínu") }
+                }
+            }
+
+            if (date != null) {
+                InputChip(
+                    selected = repeat != null,
+                    onClick = { pickRepeat = true },
+                    label = { Text(repeatLabel(repeat)?.let { "Opakovať $it" } ?: "Opakovať") },
+                    leadingIcon = { Icon(Icons.Rounded.Repeat, null) },
+                )
+            }
+
+            if (space.members.size > 1) {
+                Text("Kto to urobí", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(selected = assignee == null, onClick = { assignee = null }, label = { Text("Ktokoľvek") })
+                    space.members.forEach { id ->
+                        FilterChip(
+                            selected = assignee == id, onClick = { assignee = id },
+                            label = { Text(if (id == Repo.uid) "Ja" else space.memberName(id)) },
+                        )
+                    }
                 }
             }
 
@@ -253,6 +293,10 @@ fun TaskEditor(
             },
             dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Zrušiť") } },
         ) { DatePicker(state = state) }
+    }
+
+    if (pickRepeat) {
+        RepeatDialog(repeat, onDismiss = { pickRepeat = false }) { repeat = it; pickRepeat = false }
     }
 
     if (pickTime) {

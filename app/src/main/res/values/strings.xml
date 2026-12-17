@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Priestor</string>
+    <string name="widget_description">Zoznam úloh z jednej oblasti alebo Dnes. Dajú sa odškrtnúť priamo na ploche.</string>
 </resources>

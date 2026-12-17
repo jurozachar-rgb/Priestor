@@ -24,7 +24,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "0.5.0"
+        versionName = "0.6.0"
     }
 
     signingConfigs {
@@ -89,6 +89,10 @@ dependencies {
     // presúvanie úloh prstom (drag & drop v zozname)
     implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
+    // widget na plochu
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.glance:glance-material3:1.1.1")
+
     implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
@@ -97,4 +101,6 @@ dependencies {
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    testImplementation("junit:junit:4.13.2")
 }

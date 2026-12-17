@@ -360,3 +360,57 @@ test('záznam s nezmyselným dátumom neprejde', async () => {
   await seedLog();
   await assertFails(setDoc(doc(db('bob'), 'spaces/kosenie/entries/z'), newEntry('bob', { date: '2026-99-99' })));
 });
+
+// ---------- Opakovanie, priradenie, interval činnosti ----------
+
+test('opakovaná a priradená úloha: platné hodnoty prejdú, nezmysly nie', async () => {
+  const t = (id) => doc(db('bob'), `spaces/nakup/tasks/${id}`);
+  const due = Timestamp.fromMillis(Date.now() + DAY);
+  for (const [i, repeat] of ['1d', '2w', '1m', '1m@31', '99y'].entries()) {
+    await assertSucceeds(setDoc(t(`r${i}`), newTask('bob', { dueAt: due, repeat, assignee: 'alice' })));
+  }
+  for (const [i, repeat] of ['0d', '1x', '100d', '1m@28', 'm', '', 5].entries()) {
+    await assertFails(setDoc(t(`z${i}`), newTask('bob', { dueAt: due, repeat })));
+  }
+  await assertFails(setDoc(t('a1'), newTask('bob', { assignee: 'x'.repeat(129) })));
+  await assertFails(setDoc(t('a2'), newTask('bob', { assignee: 5 })));
+  await assertSucceeds(updateDoc(t('t1'), { repeat: '1w', assignee: 'bob' }));
+  await assertSucceeds(updateDoc(t('t1'), { repeat: null, assignee: null }));
+});
+
+test('ďalší výskyt opakovanej úlohy sa nedá vytvoriť dvakrát', async () => {
+  const next = { dueAt: Timestamp.fromMillis(Date.now() + 8 * DAY), repeat: '1w' };
+  await assertSucceeds(updateDoc(doc(db('bob'), 'spaces/nakup/tasks/t1'),
+    { done: true, doneAt: serverTimestamp(), doneByName: 'Bob', repeat: null }));
+  await assertSucceeds(setDoc(doc(db('bob'), 'spaces/nakup/tasks/t1_20270101'), newTask('bob', next)));
+  await assertFails(setDoc(doc(db('alice'), 'spaces/nakup/tasks/t1_20270101'), newTask('alice', next)));
+});
+
+test('interval činnosti nastaví člen, cudzí nie, iba rozumný počet dní', async () => {
+  await seedLog();
+  const s = (uid) => doc(db(uid), 'spaces/kosenie');
+  await assertSucceeds(updateDoc(s('bob'), { interval: 14 }));
+  await assertSucceeds(updateDoc(s('alice'), { interval: 365 }));
+  await assertFails(updateDoc(s('bob'), { interval: 0 }));
+  await assertFails(updateDoc(s('bob'), { interval: 3651 }));
+  await assertFails(updateDoc(s('bob'), { interval: '14' }));
+  await assertFails(updateDoc(s('carol'), { interval: 14 }));
+  await assertSucceeds(updateDoc(s('bob'), { interval: deleteField() }));
+});
+
+test('kópia checklistu: 200 položiek naraz do nového zoznamu', async () => {
+  const f = db('bob');
+  await assertSucceeds(setDoc(doc(f, 'spaces/kopia'), newSpace('bob', { sections: [], kind: 'checklist' })));
+  const b = writeBatch(f);
+  for (let i = 0; i < 200; i++) b.set(doc(f, `spaces/kopia/tasks/k${i}`), newTask('bob', { order: i }));
+  await assertSucceeds(b.commit());
+});
+
+test('nové úlohy od poslednej kontroly a úlohy s blížiacim sa termínom sa dajú vyhľadať, cudzí nemôže', async () => {
+  const q = (uid) => query(collection(db(uid), 'spaces/nakup/tasks'), where('createdAt', '>', Timestamp.fromMillis(0)));
+  const d = (uid) => query(collection(db(uid), 'spaces/nakup/tasks'), where('dueAt', '>=', Timestamp.fromMillis(0)));
+  assert.equal((await assertSucceeds(getDocs(q('bob')))).size, 1);
+  await assertSucceeds(getDocs(d('bob')));
+  await assertFails(getDocs(q('carol')));
+  await assertFails(getDocs(d('carol')));
+});

@@ -43,6 +43,18 @@ export function useEntries(spaceIds: string[]): LogEntry[] {
   return spaceIds.flatMap((id) => byId[id] ?? []);
 }
 
+/** Nesplnené úlohy zo všetkých zadaných oblastí. null = niektorá sa ešte načítava. */
+export function useOpenTasks(spaceIds: string[]): TaskItem[] | null {
+  const key = spaceIds.join(',');
+  const [byId, setById] = useState<Record<string, TaskItem[]>>({});
+  useEffect(() => {
+    const ids = key ? key.split(',') : [];
+    const unsubs = ids.map((id) => Repo.subscribeOpenTasks(id, (list) => setById((m) => ({ ...m, [id]: list }))));
+    return () => unsubs.forEach((u) => u());
+  }, [key]);
+  return spaceIds.every((id) => byId[id]) ? spaceIds.flatMap((id) => byId[id]) : null;
+}
+
 // ---------- Jednoduchá navigácia cez adresu v prehliadači ----------
 
 const listeners = new Set<() => void>();

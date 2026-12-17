@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +82,7 @@ import kotlinx.coroutines.launch
 import sk.kvz.priestor.data.LogEntry
 import sk.kvz.priestor.data.Repo
 import sk.kvz.priestor.data.Space
+import sk.kvz.priestor.reminders.Reminders
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -95,6 +97,7 @@ import java.time.temporal.ChronoUnit
 @Composable
 fun ActivityLogScreen(initialSelectedId: String?, onBack: () -> Unit, onMembers: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val activitiesFlow = remember { Repo.activitiesFlow() }
     val activities by activitiesFlow.collectAsStateWithLifecycle(initialValue = null)
 
@@ -131,6 +134,7 @@ fun ActivityLogScreen(initialSelectedId: String?, onBack: () -> Unit, onMembers:
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Možnosti") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Zdieľať / členovia") }, onClick = { menu = false; onMembers(selected.id) })
+                            DropdownMenuItem(text = { Text("Pripomínať pravidelne…") }, onClick = { menu = false; dialog = "interval" })
                             DropdownMenuItem(text = { Text("Premenovať") }, onClick = { menu = false; dialog = "rename" })
                             DropdownMenuItem(text = { Text("Zmeniť farbu") }, onClick = { menu = false; dialog = "color" })
                             if (selected.ownerId == Repo.uid) {
@@ -188,7 +192,7 @@ fun ActivityLogScreen(initialSelectedId: String?, onBack: () -> Unit, onMembers:
                 }
                 if (selected != null) {
                     val mine = visible.sortedBy { it.date }
-                    item { SummaryHeader(selected, mine, today) }
+                    item { SummaryHeader(selected, mine, today) { dialog = "interval" } }
                     val years = mine.map { it.date.year }.distinct()
                     mine.forEachIndexed { i, e ->
                         if (years.size > 1 && (i == 0 || mine[i - 1].date.year != e.date.year)) {
@@ -236,6 +240,7 @@ fun ActivityLogScreen(initialSelectedId: String?, onBack: () -> Unit, onMembers:
             onDismiss = { dayDialog = null },
             onAdd = { spaceId, note ->
                 Repo.addEntry(spaceId, day, note)
+                Reminders.syncNow(context)
                 dayDialog = null
             },
         )
@@ -246,8 +251,8 @@ fun ActivityLogScreen(initialSelectedId: String?, onBack: () -> Unit, onMembers:
             entry = e,
             activityName = byId[e.spaceId]?.name ?: "",
             onDismiss = { editing = null },
-            onSave = { date, note -> Repo.updateEntry(e, date, note); editing = null },
-            onDelete = { Repo.deleteEntry(e); editing = null },
+            onSave = { date, note -> Repo.updateEntry(e, date, note); editing = null; Reminders.syncNow(context) },
+            onDelete = { Repo.deleteEntry(e); editing = null; Reminders.syncNow(context) },
         )
     }
 
@@ -260,6 +265,13 @@ fun ActivityLogScreen(initialSelectedId: String?, onBack: () -> Unit, onMembers:
                 selectedId = Repo.createActivity(name, color)
             },
         )
+        "interval" -> selected?.let { s ->
+            IntervalDialog(s, onDismiss = { dialog = null }) { days ->
+                Repo.setInterval(s.id, days)
+                Reminders.syncNow(context)
+                dialog = null
+            }
+        }
         "rename" -> selected?.let { s ->
             TextInputDialog("Premenovať činnosť", s.name, "Uložiť", onDismiss = { dialog = null }) {
                 Repo.renameSpace(s.id, it); dialog = null
@@ -420,7 +432,7 @@ private fun DayCell(date: LocalDate, isToday: Boolean, dots: List<Color>, onClic
 }
 
 @Composable
-private fun SummaryHeader(activity: Space, entries: List<LogEntry>, today: LocalDate) {
+private fun SummaryHeader(activity: Space, entries: List<LogEntry>, today: LocalDate, onInterval: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         shape = RoundedCornerShape(20.dp),
@@ -452,6 +464,17 @@ private fun SummaryHeader(activity: Space, entries: List<LogEntry>, today: Local
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            activityDue(activity, entries.map { it.date }, today)?.let { (_, due) ->
+                val late = !due.isAfter(today)
+                Text(
+                    "Ďalší termín ${longDate(due)} (${relativeDays(due, today)})",
+                    color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (late) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+            TextButton(onClick = onInterval, contentPadding = PaddingValues(0.dp)) {
+                Text(activity.interval?.let { "Pripomína sa ${intervalLabel(it)}" } ?: "Pripomínať pravidelne…")
             }
         }
     }

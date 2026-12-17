@@ -1,6 +1,7 @@
 package sk.kvz.priestor.ui
 
 import androidx.compose.ui.graphics.Color
+import sk.kvz.priestor.data.Space
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -104,6 +105,20 @@ fun relativeDays(d: LocalDate, today: LocalDate = LocalDate.now()): String {
         -n in 2..4 -> "o ${-n} dni"
         else -> "o ${-n} dní"
     }
+}
+
+/** Kedy má byť činnosť znova: (posledný záznam, ďalší termín). Bez záznamu alebo intervalu null. */
+fun activityDue(activity: Space, dates: List<LocalDate>, today: LocalDate = LocalDate.now()): Pair<LocalDate, LocalDate>? {
+    val days = activity.interval ?: return null
+    val last = dates.filter { !it.isAfter(today) }.maxOrNull() ?: return null
+    return last to last.plusDays(days.toLong())
+}
+
+/** „každý deň“, „každé 3 dni“, „každých 365 dní“ */
+fun intervalLabel(n: Int): String = when (n) {
+    1 -> "každý deň"
+    in 2..4 -> "každé $n dni"
+    else -> "každých $n dní"
 }
 
 /** „1 raz“, „3 razy“, „7 krát“ */

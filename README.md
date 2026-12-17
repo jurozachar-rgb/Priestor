@@ -6,13 +6,25 @@ Poradie úloh sa dá meniť ťahaním (v telefóne podržať prst na úlohe aleb
 Pri písaní novej úlohy aplikácia po 2 znakoch ponúkne, čo už v oblasti niekedy bolo (aj z archívu) – napr. „pec“ → Pečivo.
 Oblasti aj činnosti majú na výber 20 farieb.
 
+**Dnes** – termíny zo všetkých oblastí na jednom mieste: po termíne, dnes a najbližších 7 dní.
+
+**Opakované úlohy** – úloha s termínom sa môže opakovať (každý týždeň, každé 3 mesiace, vlastné…). Po odškrtnutí sa sama
+vytvorí znova. Zmeškané termíny sa preskočia, ďalší je vždy až po dnešnom dni.
+
+**Kto to urobí** – v zdieľanej oblasti sa dá úloha priradiť konkrétnemu členovi; termín pripomenie iba jemu.
+
+**Widget (Android)** – jedna oblasť alebo Dnes na ploche telefónu, úlohy sa odškrtávajú priamo v ňom.
+
+**Upozornenia na nové úlohy (Android)** – zapínajú sa v menu zdieľanej oblasti, pre každú oblasť a každý telefón zvlášť.
+
 **Kalendár činností** – zapisujete si, kedy ste čo robili (kosenie, polievanie, výmena oleja…). Mesačný kalendár
 s farebnými bodkami a pod ním súhrn vybranej činnosti: všetky termíny pod sebou, počet, kedy naposledy a ako často.
+Pri činnosti sa dá nastaviť interval (napr. olej každých 365 dní) – keď od posledného záznamu ubehne, príde pripomienka.
 Každú činnosť možno zdieľať pozvánkou rovnako ako oblasť.
 
 **Checklisty** – zoznamy na kontrolu, či máte všetko (napr. balenie na dovolenku). Zoznamov môže byť viac, položky sa dajú
 posúvať hore a dole, upraviť a zmazať. Zaškrtnutá položka zostáva na svojom mieste; tlačidlo „Vyčistiť zaškrtnutia“
-naraz odškrtne všetky. Aj checklist možno zdieľať pozvánkou.
+naraz odškrtne všetky. Z checklistu sa dá vytvoriť kópia. Aj checklist možno zdieľať pozvánkou.
 
 **Technológie:** Kotlin, Jetpack Compose (Material 3), Firebase Auth (prihlásenie Google) a Cloud Firestore.
 Webová aplikácia (React + Firebase, rovnaké dáta a funkcie ako v Androide) je v priečinku `web/`,
@@ -25,6 +37,9 @@ statické stránky (zásady súkromia, assetlinks) v `docs/`. Obe sa zverejňuj�
 | Dáta a synchronizácia | `app/src/main/java/sk/kvz/priestor/data/Repo.kt` |
 | Prihlásenie | `auth/GoogleAuth.kt` |
 | Pripomienky (lokálne v telefóne) | `reminders/Reminders.kt` |
+| Kontrola na pozadí, upozornenia na nové úlohy | `sync/` |
+| Widget | `widget/` |
+| Opakovanie (rovnaké pravidlá v oboch) | `data/Repeat.kt`, `web/src/repeat.ts` |
 | Obrazovky | `ui/` |
 | Bezpečnostné pravidlá databázy | `firebase/firestore.rules` |
 | Zostavenie (GitHub Actions) | `.github/workflows/build.yml` |
@@ -35,8 +50,9 @@ statické stránky (zásady súkromia, assetlinks) v `docs/`. Obe sa zverejňuj�
 Štruktúra databázy:
 
 ```
-spaces/{id}               názov, vlastník, členovia, mená členov, sekcie, farba
-spaces/{id}/tasks/{id}    úloha: názov, poznámka, sekcia, termín, hotovo, kto pridal/splnil, order (ručné poradie)
+spaces/{id}               názov, vlastník, členovia, mená členov, sekcie, farba, interval (činnosť: dni medzi pripomienkami)
+spaces/{id}/tasks/{id}    úloha: názov, poznámka, sekcia, termín, hotovo, kto pridal/splnil, order (ručné poradie),
+                          repeat (opakovanie, napr. 1w, 1m@31), assignee (ID člena, ktorému patrí)
 spaces/{id}/entries/{id}  záznam v kalendári činností: dátum (RRRR-MM-DD), poznámka, kto zapísal
                           (iba v oblastiach s kind = "log" – to sú činnosti, v zozname oblastí sa nezobrazujú)
                           Checklist je oblasť s kind = "checklist"; položky sú v tasks (done = zaškrtnuté).
@@ -44,6 +60,12 @@ invites/{KÓD}             pozvánka do oblasti, platí 7 dní
 ```
 
 Pripomienky: termín s časom → hodinu vopred a v čase termínu; termín bez času → deň vopred o 18:00 a v deň termínu o 8:00.
+Činnosť s intervalom → o 8:00 v deň, keď interval uplynie.
+
+**Kontrola na pozadí.** Appka nemá vlastný server. Telefón sa každých približne 15 minút sám spýta databázy, čo pribudlo;
+keď dlho leží bez pohybu, môže to trvať dlhšie. Jeden telefón tým minie rádovo tisíce čítaní denne (bezplatný limit je
+50 000 denne pre všetkých spolu), čo stačí rodine, nie verejnej aplikácii. Pre okamžité upozornenia alebo viac používateľov
+treba prejsť na Firebase Cloud Functions (platený plán Blaze s kartou).
 
 ## Nastavenie Firebase (raz)
 

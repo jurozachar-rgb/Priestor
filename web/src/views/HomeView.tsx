@@ -33,6 +33,13 @@ export function HomeView({ ctx }: { ctx: Ctx }) {
         <button type="button" className="primary" onClick={ctx.openNewSpace}><Icon name="add" size={20} /> Nová oblasť</button>
       </header>
       <div className="cards">
+        <button type="button" className="card card-log" onClick={() => navigate('/today')}>
+          <span className="card-icon"><Icon name="today" size={26} /></span>
+          <span className="card-text">
+            <span className="card-title">Dnes</span>
+            <span className="card-sub">Po termíne, dnes a najbližší týždeň</span>
+          </span>
+        </button>
         {areas.map((s) => (
           <button key={s.id} type="button" className="card" onClick={() => navigate(`/s/${s.id}`)}>
             <Tile name={s.name} color={s.color} size={44} />
