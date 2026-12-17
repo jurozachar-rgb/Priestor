@@ -141,7 +141,7 @@ private fun Content(state: Preferences) {
             }
         } else {
             LazyColumn(GlanceModifier.fillMaxSize()) {
-                items(items) { item ->
+                items(items, itemId = { it.taskId.hashCode().toLong() }) { item ->
                     Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         CheckBox(
                             checked = false,
