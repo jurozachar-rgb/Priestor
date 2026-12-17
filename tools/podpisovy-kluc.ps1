@@ -46,11 +46,12 @@ if (Test-Path $jks) {
 
 # 3. Odtlačky (nie sú tajné)
 $env:PRIESTOR_KEY_PASS = $pass
-$out = & $keytool -J-Duser.language=en -list -v -keystore $jks -alias priestor '-storepass:env' PRIESTOR_KEY_PASS
+$out = & $keytool '-J-Duser.language=en' -list -v -keystore $jks -alias priestor '-storepass:env' PRIESTOR_KEY_PASS
 Remove-Item Env:PRIESTOR_KEY_PASS
-if ($LASTEXITCODE -ne 0) { throw 'Kľúč sa nepodarilo otvoriť – nesprávne heslo?' }
-$sha1 = (($out | Select-String 'SHA1:\s*([0-9A-F:]+)').Matches[0].Groups[1].Value)
-$sha256 = (($out | Select-String 'SHA256:\s*([0-9A-F:]+)').Matches[0].Groups[1].Value)
+if ($LASTEXITCODE -ne 0) { $out | Write-Host; throw 'Kľúč sa nepodarilo otvoriť (výpis vyššie).' }
+$sha1 = (($out | Select-String 'SHA-?1:\s*([0-9A-F:]+)').Matches[0].Groups[1].Value)
+$sha256 = (($out | Select-String 'SHA-?256:\s*([0-9A-F:]+)').Matches[0].Groups[1].Value)
+if (-not $sha1 -or -not $sha256) { $out | Write-Host; throw 'V kľúči sa nenašli odtlačky (výpis vyššie).' }
 Set-Content (Join-Path $dir 'odtlacky.txt') "SHA-1:   $sha1`r`nSHA-256: $sha256" -Encoding UTF8
 
 function Step($text) { Write-Host ''; Write-Host $text -ForegroundColor Cyan }
