@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.TextView
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.Firebase
@@ -26,7 +25,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -80,6 +78,12 @@ class SharedFlowTest {
         val f = File(ctx.getExternalFilesDir(null), "$name.png")
         f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** ActivityScenario sa nedá použiť – MainActivity si z bezpečnostných dôvodov mení intent. */
+    private fun open(target: String?): MainActivity = instr.startActivitySync(
+        Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra(Reminders.EXTRA_SPACE_ID, target)
+    ) as MainActivity
 
     private fun shell(cmd: String) =
         android.os.ParcelFileDescriptor.AutoCloseInputStream(instr.uiAutomation.executeShellCommand(cmd)).use { String(it.readBytes()) }
@@ -180,8 +184,9 @@ class SharedFlowTest {
         var widgetId = 0
         val dm = ctx.resources.displayMetrics
         val w = (260 * dm.density).toInt(); val h = (420 * dm.density).toInt()
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario.onActivity { a ->
+        val activity = open(null)
+        instr.runOnMainSync {
+            val a = activity
             host = AppWidgetHost(a, 77)
             widgetId = host.allocateAppWidgetId()
             assertTrue("widget sa nedá pridať", awm.bindAppWidgetIdIfAllowed(widgetId, ComponentName(ctx, PriestorWidgetReceiver::class.java)))
@@ -191,7 +196,7 @@ class SharedFlowTest {
         }
         WidgetUpdater.bind(ctx, GlanceAppWidgetManager(ctx).getGlanceIdBy(widgetId), spaceId)
 
-        suspend fun texts(): List<String> { var r = emptyList<String>(); scenario.onActivity { r = find(view, TextView::class.java).map { it.text.toString() } }; return r }
+        suspend fun texts(): List<String> { var r = emptyList<String>(); instr.runOnMainSync { r = find(view, TextView::class.java).map { it.text.toString() } }; return r }
         suspend fun waitFor(what: String, ok: (List<String>) -> Boolean): List<String> {
             repeat(40) { val t = texts(); if (ok(t)) return t; delay(500) }
             throw AssertionError("$what; widget ukazuje ${texts()}")
@@ -200,7 +205,7 @@ class SharedFlowTest {
         delay(1000)
         shot("widget", instr.uiAutomation.takeScreenshot())
 
-        scenario.onActivity {
+        instr.runOnMainSync {
             val row = find(view, TextView::class.java).first { t -> t.text.toString() == "Mlieko" }
             var p = row.parent as ViewGroup
             while (find(p, CompoundButton::class.java).isEmpty()) p = p.parent as ViewGroup
@@ -211,18 +216,17 @@ class SharedFlowTest {
         val milk = tasks(spaceId).first { it.title == "Mlieko" }
         assertTrue("odškrtnutie sa nedostalo do databázy", milk.done)
         assertEquals("Juraj", milk.doneByName)
-        scenario.onActivity { host.deleteAppWidgetId(widgetId); host.stopListening() }
-        scenario.close()
+        instr.runOnMainSync { host.deleteAppWidgetId(widgetId); host.stopListening() }
+        instr.runOnMainSync { activity.finish() }
     }
 
     private suspend fun screens(spaceId: String) {
         for ((name, target) in listOf("dnes" to Reminders.OPEN_TODAY, "oblast" to spaceId)) {
-            val i = Intent(ctx, MainActivity::class.java).putExtra(Reminders.EXTRA_SPACE_ID, target)
-            val s = ActivityScenario.launch<MainActivity>(i)
+            val a = open(target)
             delay(5000)
-            assertNotNull(s)
             shot(name, instr.uiAutomation.takeScreenshot())
-            s.close()
+            instr.runOnMainSync { a.finish() }
+            delay(1000)
         }
     }
 }
